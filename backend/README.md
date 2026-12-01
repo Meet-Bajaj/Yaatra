@@ -1,98 +1,170 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Yaatra Backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+NestJS-based backend API for the Yaatra shared mobility platform.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Tech Stack
 
-## Description
+- **Framework:** NestJS (TypeScript)
+- **Database:** PostgreSQL (via Prisma ORM)
+- **Cache / Sessions:** Redis (Upstash)
+- **Auth:** JWT + OTP (Twilio / Msg91)
+- **Payments:** Razorpay
+- **Storage:** MinIO (S3-compatible)
+- **Push:** Firebase Cloud Messaging (FCM)
+- **Maps:** Google Maps API
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Project Structure
 
-## Project setup
-
-```bash
-$ npm install
+```
+backend/
+├── prisma/
+│   ├── schema.prisma        # Prisma data model
+│   ├── migrations/          # DB migrations
+│   └── seed.ts              # Seed script
+├── src/
+│   ├── app.module.ts        # Root module
+│   ├── main.ts              # Bootstrap entry point
+│   ├── prisma/              # PrismaService
+│   ├── config/              # Configuration
+│   ├── common/              # Guards, filters, pipes, middleware
+│   ├── modules/             # Feature modules (users, wallet, ride, etc.)
+│   └── auth/                # Authentication
+├── .env                     # Local environment variables (gitignored)
+├── .env.example             # Environment template
+├── package.json
+├── nest-cli.json
+├── tsconfig.json
+└── tsconfig.build.json
 ```
 
-## Compile and run the project
+## Getting Started
+
+### 1. Install dependencies
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+npm install
 ```
 
-## Run tests
+### 2. Set up environment variables
+
+Copy the example file and fill in your values:
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+cp .env.example .env
 ```
 
-## Deployment
+Required variables:
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+| Variable | Description |
+|----------|-------------|
+| `DATABASE_URL` | PostgreSQL connection string |
+| `JWT_SECRET` | Secret for signing JWT tokens |
+| `REDIS_URL` | Redis connection string |
+| `OTP_PROVIDER` | `twilio` or `msg91` |
+| `TWILIO_ACCOUNT_SID` | Twilio account SID |
+| `TWILIO_AUTH_TOKEN` | Twilio auth token |
+| `TWILIO_FROM_NUMBER` | Twilio sender phone number |
+| `RAZORPAY_KEY_ID` | Razorpay key ID |
+| `RAZORPAY_KEY_SECRET` | Razorpay key secret |
+| `FCM_SERVER_KEY` | Firebase Cloud Messaging server key |
+| `MINIO_ENDPOINT` | MinIO / S3 endpoint |
+| `MINIO_ACCESS_KEY` | MinIO access key |
+| `MINIO_SECRET_KEY` | MinIO secret key |
+| `MINIO_BUCKET` | MinIO bucket name |
+| `GOOGLE_MAPS_API_KEY` | Google Maps API key |
+| `CORS_ORIGIN` | Comma-separated allowed frontend origins |
+| `PORT` | Server port (default: 5001) |
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+> ⚠️ Never commit `.env`. It is gitignored. Use `.env.example` as the template.
+
+### 3. Generate Prisma Client
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+npx prisma generate
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+### 4. Run database migrations
 
-## Resources
+```bash
+npx prisma migrate dev
+```
 
-Check out a few resources that may come in handy when working with NestJS:
+### 5. Seed the database (optional)
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+```bash
+npm run seed
+```
 
-## Support
+## Available Scripts
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+| Script | Description |
+|--------|-------------|
+| `npm run start` | Development mode |
+| `npm run start:dev` | Watch mode |
+| `npm run start:prod` | Production mode (requires build) |
+| `npm run build` | Compile TypeScript to `dist/` |
+| `npm run lint` | Run ESLint with fix |
+| `npm run test` | Run unit tests |
+| `npm run test:e2e` | Run e2e tests |
+| `npm run seed` | Seed the database |
 
-## Stay in touch
+### Running the Seed
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+Locally:
 
-## License
+```bash
+npm run seed
+```
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+On Render, run the seed manually via the Render shell (or add it to your build command if you want it on every deploy):
+
+```bash
+npx tsx prisma/seed.ts
+```
+
+> ⚠️ Seeding inserts test data. Only run it on a fresh database or when you want to reset sample data. Do not add it to the automatic build command unless you want it to run on every deploy.
+
+
+## Deployment on Render
+
+### Build Command
+
+```
+npm install && npx prisma generate && npx prisma migrate deploy && npm run build
+```
+
+### Start Command
+
+```
+npm run start:prod
+```
+
+### Environment Variables
+
+Set all variables from `.env.example` in the Render dashboard under **Environment Variables**. Use your production values (not the localhost placeholders).
+
+### Health Check
+
+A health check endpoint is available at:
+
+```
+GET /health
+```
+
+It is public (no auth required) and returns:
+
+```json
+{
+  "status": "ok",
+  "timestamp": "2026-11-25T...",
+  "uptime": 123.45
+}
+```
+
+Use `https://your-service.onrender.com/health` for Render health checks / uptime monitoring.
+
+## Notes
+
+- `.env` is gitignored and must not be committed.
+- Prisma migrations are stored in `prisma/migrations/` and should be committed.
+- No `Dockerfile` is used; Render builds via Nixpacks using the build/start commands above.

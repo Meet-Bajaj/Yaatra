@@ -32,17 +32,27 @@ export class KycController {
   constructor(private readonly kycService: KycService) {}
 
   @Post()
-
   @ApiBearerAuth()
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
     }),
   )
-  @ApiOperation({ summary: 'Upload KYC document', description: 'Uploads an identity document (Aadhaar, Driving License, or PAN card) for KYC verification. Accepted formats: JPEG, PNG, PDF. Max 5MB.' })
+  @ApiOperation({
+    summary: 'Upload KYC document',
+    description:
+      'Uploads an identity document (Aadhaar, Driving License, or PAN card) for KYC verification. Accepted formats: JPEG, PNG, PDF. Max 5MB.',
+  })
   @ApiConsumes('multipart/form-data')
-  @ApiResponse({ status: 201, description: 'Document uploaded successfully. Status set to PENDING review.' })
-  @ApiResponse({ status: 400, description: 'Invalid file type, file too large, or missing document type.' })
+  @ApiResponse({
+    status: 201,
+    description:
+      'Document uploaded successfully. Status set to PENDING review.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid file type, file too large, or missing document type.',
+  })
   @ApiBody({
     schema: {
       type: 'object',
@@ -75,16 +85,30 @@ export class KycController {
 
   @Get()
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Get KYC documents', description: 'Returns all KYC documents uploaded by the current user along with their verification status (PENDING, APPROVED, REJECTED).' })
-  @ApiResponse({ status: 200, description: 'KYC documents returned successfully.' })
-  @ApiResponse({ status: 401, description: 'Unauthorized – valid JWT token required.' })
+  @ApiOperation({
+    summary: 'Get KYC documents',
+    description:
+      'Returns all KYC documents uploaded by the current user along with their verification status (PENDING, APPROVED, REJECTED).',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'KYC documents returned successfully.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized – valid JWT token required.',
+  })
   getDocuments(@Req() req: AuthRequest) {
     return this.kycService.getDocuments(req.user.userId);
   }
 
   @Get(':documentId')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Get specific document', description: 'Returns a single KYC document with its verification status, upload date, and optional rejection reason.' })
+  @ApiOperation({
+    summary: 'Get specific document',
+    description:
+      'Returns a single KYC document with its verification status, upload date, and optional rejection reason.',
+  })
   @ApiResponse({ status: 200, description: 'Document returned successfully.' })
   @ApiResponse({ status: 404, description: 'Document not found.' })
   getDocument(
@@ -96,7 +120,11 @@ export class KycController {
 
   @Delete(':documentId')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Delete a document', description: 'Deletes a KYC document. Only documents with PENDING status can be deleted. Approved documents cannot be removed.' })
+  @ApiOperation({
+    summary: 'Delete a document',
+    description:
+      'Deletes a KYC document. Only documents with PENDING status can be deleted. Approved documents cannot be removed.',
+  })
   @ApiResponse({ status: 200, description: 'Document deleted successfully.' })
   @ApiResponse({ status: 404, description: 'Document not found.' })
   deleteDocument(

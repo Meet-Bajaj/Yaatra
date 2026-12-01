@@ -9,9 +9,16 @@ export class WebhookController {
 
   @Post('webhook')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Razorpay webhook', description: 'Receives and processes Razorpay payment event callbacks. Verifies signature before processing. Handles payment.captured, payment.failed, and refund events.' })
+  @ApiOperation({
+    summary: 'Razorpay webhook',
+    description:
+      'Receives and processes Razorpay payment event callbacks. Verifies signature before processing. Handles payment.captured, payment.failed, and refund events.',
+  })
   @ApiResponse({ status: 200, description: 'Webhook processed successfully.' })
-  @ApiResponse({ status: 400, description: 'Invalid webhook signature or payload.' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid webhook signature or payload.',
+  })
   handleWebhook(
     @Body() body: Record<string, unknown>,
     @Headers('x-razorpay-signature') signature: string,

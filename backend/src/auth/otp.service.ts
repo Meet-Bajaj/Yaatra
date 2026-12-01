@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   Logger,
   OnModuleInit,
@@ -94,15 +95,15 @@ export class OtpService implements OnModuleInit, OnModuleDestroy {
     phone: string,
   ): Promise<{ code: string; expiresIn: number }> {
     if (!this.redis) {
-      throw new Error(
-        'Redis not available. Please try again or use master OTP.',
+      throw new BadRequestException(
+        'OTP service unavailable. Please try again later.',
       );
     }
 
     // Check lockout
     const isLocked = await this.redis.get(this.lockoutKey(phone));
     if (isLocked) {
-      throw new Error(
+      throw new BadRequestException(
         'Account locked due to too many failed attempts. Try again later.',
       );
     }
@@ -110,7 +111,7 @@ export class OtpService implements OnModuleInit, OnModuleDestroy {
     // Check resend cooldown
     const cooldown = await this.redis.ttl(this.cooldownKey(phone));
     if (cooldown > 0) {
-      throw new Error(
+      throw new BadRequestException(
         `Please wait ${cooldown} seconds before requesting a new OTP.`,
       );
     }
@@ -147,20 +148,26 @@ export class OtpService implements OnModuleInit, OnModuleDestroy {
    */
   async verifyOtp(phone: string, code: string): Promise<boolean> {
     if (!this.redis) {
-      throw new Error('Redis not available. Cannot verify OTP.');
+      throw new BadRequestException(
+        'OTP service unavailable. Please try again later.',
+      );
     }
 
     // Check lockout
     const isLocked = await this.redis.get(this.lockoutKey(phone));
     if (isLocked) {
       const ttl = await this.redis.ttl(this.lockoutKey(phone));
-      throw new Error(`Account locked. Try again in ${ttl} seconds.`);
+      throw new BadRequestException(
+        `Account locked. Try again in ${ttl} seconds.`,
+      );
     }
 
     // Get stored OTP
     const storedCode = await this.redis.get(this.otpKey(phone));
     if (!storedCode) {
-      throw new Error('OTP expired or not found. Please request a new one.');
+      throw new BadRequestException(
+        'OTP expired or not found. Please request a new one.',
+      );
     }
 
     // Check attempts
@@ -172,7 +179,7 @@ export class OtpService implements OnModuleInit, OnModuleDestroy {
       await this.redis.setex(this.lockoutKey(phone), LOCKOUT_SECONDS, '1');
       await this.redis.del(this.otpKey(phone));
       await this.redis.del(this.attemptsKey(phone));
-      throw new Error(
+      throw new BadRequestException(
         'Too many failed attempts. Account locked for 10 minutes.',
       );
     }
@@ -183,7 +190,9 @@ export class OtpService implements OnModuleInit, OnModuleDestroy {
       await this.redis.expire(this.attemptsKey(phone), OTP_TTL_SECONDS);
 
       const remaining = MAX_ATTEMPTS - attempts - 1;
-      throw new Error(`Invalid OTP. ${remaining} attempts remaining.`);
+      throw new BadRequestException(
+        `Invalid OTP. ${remaining} attempts remaining.`,
+      );
     }
 
     // OTP valid — clean up

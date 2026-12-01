@@ -179,7 +179,11 @@ export class DriverService {
     }> = [];
 
     for (let i = 0; i <= horizonDays; i++) {
-      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+      const day = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + i,
+      );
       for (const slot of normalized) {
         if (day.getDay() !== slot.dow) continue;
 
@@ -501,7 +505,9 @@ export class DriverService {
             status: { in: ['DRIVER_ASSIGNED', 'ARRIVING', 'IN_PROGRESS'] },
           },
           // Unassigned searching pool only visible while online
-          ...(profile.isOnline ? [{ status: 'SEARCHING' as const, driverId: null }] : []),
+          ...(profile.isOnline
+            ? [{ status: 'SEARCHING' as const, driverId: null }]
+            : []),
         ],
       },
       include: {

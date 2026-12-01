@@ -26,11 +26,20 @@ export class LocationController {
   constructor(private readonly locationService: LocationService) {}
 
   @Get(':id/location')
-
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Get live driver location', description: 'Returns the current GPS coordinates of the driver for an active trip. Only the rider and driver of the trip can access this. Pass ?history=true to get location history trail.' })
-  @ApiResponse({ status: 200, description: 'Driver location coordinates returned.' })
-  @ApiResponse({ status: 403, description: 'Not authorized to view this trip location.' })
+  @ApiOperation({
+    summary: 'Get live driver location',
+    description:
+      'Returns the current GPS coordinates of the driver for an active trip. Only the rider and driver of the trip can access this. Pass ?history=true to get location history trail.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Driver location coordinates returned.',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Not authorized to view this trip location.',
+  })
   @ApiResponse({ status: 404, description: 'Trip not found.' })
   @ApiQuery({ name: 'history', required: false, type: Boolean })
   @ApiQuery({ name: 'limit', required: false, type: Number })

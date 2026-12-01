@@ -48,9 +48,9 @@ async function main() {
       gender: 'MALE',
       city: 'Delhi',
       referralCode: 'RAHUL010',
-      emergencyContacts: JSON.stringify([
+      emergencyContacts: [
         { name: 'Priya Sharma', phone: '+919000000011' },
-      ]),
+      ],
     },
   });
 
@@ -242,7 +242,7 @@ async function main() {
       verificationStatus: 'PASSED',
       totalRating: 4.5,
       ratingCount: 120,
-      badges: JSON.stringify(['top_rider', 'safe_driver']),
+      badges: ['top_rider', 'safe_driver'],
     },
   });
 

@@ -1,3 +1,6 @@
+-- Enable PostGIS extension for geography type
+CREATE EXTENSION IF NOT EXISTS postgis;
+
 -- CreateEnum
 CREATE TYPE "UserRole" AS ENUM ('RIDER', 'DRIVER', 'BOTH', 'ADMIN');
 

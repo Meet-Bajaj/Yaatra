@@ -7,17 +7,18 @@ interface OTPInputProps {
   length?: number;
   value: string;
   onChange: (value: string) => void;
+  disabled?: boolean;
   className?: string;
 }
 
-function OTPInput({ length = 6, value, onChange, className }: OTPInputProps) {
+function OTPInput({ length = 6, value, onChange, disabled, className }: OTPInputProps) {
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [focusedIndex, setFocusedIndex] = useState(0);
 
   const handleChange = (index: number, digit: string) => {
     if (!/^\d*$/.test(digit)) return;
     const newValue = value.split("");
-    newValue[index] = digit;
+    newValue[index] = digit.slice(-1);
     const result = newValue.join("").slice(0, length);
     onChange(result);
     if (digit && index < length - 1) {
@@ -28,6 +29,10 @@ function OTPInput({ length = 6, value, onChange, className }: OTPInputProps) {
   const handleKeyDown = (index: number, e: KeyboardEvent) => {
     if (e.key === "Backspace" && !value[index] && index > 0) {
       inputRefs.current[index - 1]?.focus();
+    } else if (e.key === "ArrowLeft" && index > 0) {
+      inputRefs.current[index - 1]?.focus();
+    } else if (e.key === "ArrowRight" && index < length - 1) {
+      inputRefs.current[index + 1]?.focus();
     }
   };
 
@@ -39,28 +44,31 @@ function OTPInput({ length = 6, value, onChange, className }: OTPInputProps) {
   };
 
   return (
-    <div className={cn("flex gap-2", className)}>
+    <div className={cn("flex gap-2", className)} role="group" aria-label="6-digit verification code">
       {Array.from({ length }, (_, i) => (
         <input
           key={i}
           ref={(el) => { inputRefs.current[i] = el; }}
           type="text"
           inputMode="numeric"
+          autoComplete={i === 0 ? "one-time-code" : "off"}
           maxLength={1}
+          disabled={disabled}
           value={value[i] || ""}
           onChange={(e) => handleChange(i, e.target.value)}
           onKeyDown={(e) => handleKeyDown(i, e)}
           onPaste={handlePaste}
           onFocus={() => setFocusedIndex(i)}
           className={cn(
-            "h-14 w-12 rounded-xl border-2 bg-white/5 text-center text-xl font-bold text-white",
-            "transition-all duration-200",
-            "focus:outline-none focus:ring-0",
+            "h-12 w-11 sm:h-13 sm:w-12 rounded-xl border bg-white/[0.04] text-center text-lg font-semibold text-white tabular-nums",
+            "transition-all duration-150",
+            "focus:outline-none focus:ring-2 focus:ring-white/25",
+            "disabled:opacity-50",
             focusedIndex === i
-              ? "border-white"
+              ? "border-white bg-white/[0.07]"
               : value[i]
-              ? "border-white/40"
-              : "border-white/10",
+              ? "border-white/35"
+              : "border-white/12",
           )}
           aria-label={`Digit ${i + 1}`}
         />

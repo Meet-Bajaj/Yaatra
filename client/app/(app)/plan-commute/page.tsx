@@ -38,7 +38,6 @@ export default function PlanCommutePage() {
       time: departureTime,
     });
     if (scheduleType === "single") {
-      // Single-day search: look at tomorrow's instances (today's may already be past)
       const d = new Date();
       d.setDate(d.getDate() + 1);
       const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -47,74 +46,103 @@ export default function PlanCommutePage() {
     router.push(`/plan-commute/matches?${params.toString()}`);
   };
 
-  const canSearch = homeAddress && workAddress && homeCoords && workCoords;
+  const canSearch = Boolean(
+    homeAddress &&
+      workAddress &&
+      homeCoords &&
+      workCoords &&
+      (scheduleType === "single" || selectedDays.length > 0)
+  );
 
   return (
-    <div className="animate-fade-in space-y-4 md:space-y-6">
+    <div className="animate-fade-in space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-white md:text-2xl">Plan Commute</h1>
-        <p className="text-sm text-white/60">Set up your daily carpool schedule</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Plan Commute</h1>
+        <p className="mt-0.5 text-sm text-white/60">Match with drivers along your daily route</p>
       </div>
 
-      <div className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-3 space-y-3 md:p-4">
-        <AddressAutocomplete
-          value={homeAddress}
-          onChange={setHomeAddress}
-          onPlaceSelect={(place) => { setHomeAddress(place.address); setHomeCoords({ lat: place.lat, lng: place.lng }); }}
-          placeholder="Home address"
-        />
-        <AddressAutocomplete
-          value={workAddress}
-          onChange={setWorkAddress}
-          onPlaceSelect={(place) => { setWorkAddress(place.address); setWorkCoords({ lat: place.lat, lng: place.lng }); }}
-          placeholder="Work address"
-        />
+      <div className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4 space-y-4">
+        <div>
+          <span className="mb-1.5 block text-sm font-medium text-white/80">Home address</span>
+          <AddressAutocomplete
+            value={homeAddress}
+            onChange={setHomeAddress}
+            onPlaceSelect={(place) => {
+              setHomeAddress(place.address);
+              setHomeCoords({ lat: place.lat, lng: place.lng });
+            }}
+            placeholder="Search home address"
+          />
+        </div>
+        <div>
+          <span className="mb-1.5 block text-sm font-medium text-white/80">Work address</span>
+          <AddressAutocomplete
+            value={workAddress}
+            onChange={setWorkAddress}
+            onPlaceSelect={(place) => {
+              setWorkAddress(place.address);
+              setWorkCoords({ lat: place.lat, lng: place.lng });
+            }}
+            placeholder="Search work address"
+          />
+        </div>
       </div>
 
-      <div>
-        <div className="flex gap-2 mb-4">
-          <Chip active={scheduleType === "single"} onClick={() => setScheduleType("single")}>
-            <Calendar className="h-3 w-3" /> Single Day
-          </Chip>
+      <div className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4 space-y-4">
+        <div className="flex gap-2">
           <Chip active={scheduleType === "recurring"} onClick={() => setScheduleType("recurring")}>
-            <Repeat className="h-3 w-3" /> Recurring
+            <Repeat className="h-3.5 w-3.5" /> Recurring
+          </Chip>
+          <Chip active={scheduleType === "single"} onClick={() => setScheduleType("single")}>
+            <Calendar className="h-3.5 w-3.5" /> Tomorrow only
           </Chip>
         </div>
 
         {scheduleType === "recurring" && (
-          <div className="flex gap-1.5 sm:gap-2 mb-4">
-            {days.map((day) => (
-              <button
-                key={day}
-                onClick={() => toggleDay(day)}
-                className={cn(
-                  "h-10 w-10 rounded-lg text-xs font-medium transition-all sm:h-9 sm:w-9 touch-target",
-                  selectedDays.includes(day)
-                    ? "bg-white text-black"
-                    : "bg-white/5 text-white/50 hover:bg-white/10"
-                )}
-              >
-                {day}
-              </button>
-            ))}
+          <div>
+            <span className="mb-2 block text-xs font-medium text-white/60">Commute days</span>
+            <div className="flex flex-wrap gap-1.5">
+              {days.map((day) => {
+                const active = selectedDays.includes(day);
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleDay(day)}
+                    className={cn(
+                      "h-10 min-w-[44px] rounded-xl px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                      active
+                        ? "bg-white text-black"
+                        : "border border-white/10 bg-white/[0.04] text-white/65 hover:border-white/25 hover:text-white"
+                    )}
+                  >
+                    {day}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
-        <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#0a0a0a] p-4">
-          <Clock className="h-5 w-5 text-white/50" />
-          <div className="flex-1">
-            <p className="text-xs text-white/50">Departure Time</p>
+        <div>
+          <label htmlFor="commute-departure-time" className="mb-1.5 block text-sm font-medium text-white/80">
+            Departure time
+          </label>
+          <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 h-11">
+            <Clock className="h-4 w-4 text-white/50 shrink-0" />
             <input
+              id="commute-departure-time"
               type="time"
               value={departureTime}
               onChange={(e) => setDepartureTime(e.target.value)}
-              className="bg-transparent text-sm text-white focus:outline-none touch-target"
+              className="flex-1 bg-transparent text-sm text-white focus:outline-none tabular-nums"
             />
           </div>
         </div>
       </div>
 
-      <Button onClick={handleSearch} className="w-full" size="lg" disabled={!canSearch}>
+      <Button type="button" onClick={handleSearch} className="w-full" size="lg" disabled={!canSearch}>
         Find Carpools
       </Button>
     </div>

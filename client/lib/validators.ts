@@ -25,7 +25,7 @@ export const registerSchema = z.object({
     .min(10, "Phone number must be at least 10 digits")
     .regex(/^\+?\d{10,13}$/, "Phone number must be valid (e.g. 9876543210 or +919876543210)"),
   name: z.string().min(2, "Name must be at least 2 characters"),
-  email: z.string().email("Invalid email").optional(),
+  email: z.string().email("Enter a valid email address").optional().or(z.literal("")),
   password: z
     .string()
     .min(8, "Password must be at least 8 characters")

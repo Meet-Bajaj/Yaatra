@@ -1,16 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Car } from "lucide-react";
+import { ArrowLeft, Car, Clock } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { API } from "@/lib/endpoints";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Stepper } from "@/components/ui/stepper";
 import { AddressAutocomplete } from "@/components/maps/address-autocomplete";
-import { cn } from "@/lib/utils";
+import { cn, formatINR } from "@/lib/utils";
 
 const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -34,7 +34,6 @@ interface Vehicle {
 
 export default function OfferSeatPage() {
   const router = useRouter();
-  const [step, setStep] = useState(0);
   const [homeAddress, setHomeAddress] = useState("");
   const [workAddress, setWorkAddress] = useState("");
   const [homeCoords, setHomeCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -60,16 +59,9 @@ export default function OfferSeatPage() {
 
   const effectiveVehicleId = vehicleId || vehicles[0]?.id || "";
 
-  const steps = [
-    { label: "Route", description: "Set home and work" },
-    { label: "Schedule", description: "Time and days" },
-    { label: "Details", description: "Seats and price" },
-    { label: "Publish", description: "Review and publish" },
-  ];
-
   const publishMutation = useMutation({
     mutationFn: () => {
-      if (!homeCoords || !workCoords) throw new Error("Missing route coordinates");
+      if (!homeCoords || !workCoords) throw new Error("Select both home and work addresses.");
       return api.post(API.driver.offer, {
         pickup: { lat: homeCoords.lat, lng: homeCoords.lng, address: homeAddress },
         drop: { lat: workCoords.lat, lng: workCoords.lng, address: workAddress },
@@ -91,164 +83,244 @@ export default function OfferSeatPage() {
     );
   };
 
-  const handlePublish = () => {
-    publishMutation.mutate();
-  };
+  const canPublish = Boolean(
+    homeAddress &&
+      workAddress &&
+      homeCoords &&
+      workCoords &&
+      selectedDays.length > 0 &&
+      effectiveVehicleId &&
+      pricePerSeat >= 10 &&
+      pricePerSeat <= 500
+  );
 
   const publishError =
     (publishMutation.error as { response?: { data?: { message?: string } } })?.response?.data
-      ?.message || "Failed to publish offer. Please try again.";
+      ?.message || "Could not publish this carpool offer. Check your inputs and try again.";
 
   return (
-    <div className="animate-fade-in space-y-6">
+    <div className="animate-fade-in space-y-5">
       <div className="flex items-center gap-3">
-        <button onClick={() => router.back()} className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/5 text-white/60 hover:bg-white/10 transition-colors">
+        <button
+          type="button"
+          aria-label="Go back"
+          onClick={() => router.back()}
+          className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white/70 hover:bg-white/10 hover:text-white transition-colors"
+        >
           <ArrowLeft className="h-5 w-5" />
         </button>
-        <h1 className="text-lg font-bold text-white">Offer a Seat</h1>
+        <div>
+          <h1 className="text-xl font-semibold text-white">Offer a Seat</h1>
+          <p className="text-xs text-white/60">Publish your recurring commute route</p>
+        </div>
       </div>
 
-      <Stepper steps={steps} currentStep={step} />
+      {/* Route */}
+      <section className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4 space-y-4">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-white/55">Route</h2>
+        <div>
+          <span className="mb-1.5 block text-sm font-medium text-white/80">Start address</span>
+          <AddressAutocomplete
+            value={homeAddress}
+            onChange={setHomeAddress}
+            onPlaceSelect={(place) => {
+              setHomeAddress(place.address);
+              setHomeCoords({ lat: place.lat, lng: place.lng });
+            }}
+            placeholder="Search home or start address"
+          />
+        </div>
+        <div>
+          <span className="mb-1.5 block text-sm font-medium text-white/80">Destination</span>
+          <AddressAutocomplete
+            value={workAddress}
+            onChange={setWorkAddress}
+            onPlaceSelect={(place) => {
+              setWorkAddress(place.address);
+              setWorkCoords({ lat: place.lat, lng: place.lng });
+            }}
+            placeholder="Search work or drop address"
+          />
+        </div>
+      </section>
 
-      {step === 0 && (
-        <div className="space-y-4">
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">Home Address</label>
-            <AddressAutocomplete
-              value={homeAddress}
-              onChange={setHomeAddress}
-              onPlaceSelect={(place) => { setHomeAddress(place.address); setHomeCoords({ lat: place.lat, lng: place.lng }); }}
-              placeholder="Enter home address"
-            />
+      {/* Schedule */}
+      <section className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4 space-y-4">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-white/55">Schedule</h2>
+        <div>
+          <span className="mb-2 block text-sm font-medium text-white/80">Repeat days</span>
+          <div className="flex flex-wrap gap-1.5">
+            {days.map((day) => {
+              const active = selectedDays.includes(day);
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleDay(day)}
+                  className={cn(
+                    "h-10 min-w-[44px] rounded-xl px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                    active
+                      ? "bg-white text-black"
+                      : "border border-white/10 bg-white/[0.04] text-white/65 hover:border-white/25 hover:text-white"
+                  )}
+                >
+                  {day}
+                </button>
+              );
+            })}
           </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">Work Address</label>
-            <AddressAutocomplete
-              value={workAddress}
-              onChange={setWorkAddress}
-              onPlaceSelect={(place) => { setWorkAddress(place.address); setWorkCoords({ lat: place.lat, lng: place.lng }); }}
-              placeholder="Enter work address"
+        </div>
+
+        <div>
+          <label htmlFor="offer-departure-time" className="mb-1.5 block text-sm font-medium text-white/80">
+            Departure time
+          </label>
+          <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 h-11">
+            <Clock className="h-4 w-4 text-white/50 shrink-0" />
+            <input
+              id="offer-departure-time"
+              type="time"
+              value={departureTime}
+              onChange={(e) => setDepartureTime(e.target.value)}
+              className="flex-1 bg-transparent text-sm text-white focus:outline-none tabular-nums"
             />
           </div>
         </div>
-      )}
+      </section>
 
-      {step === 1 && (
-        <div className="space-y-4">
-          <div className="flex gap-2">
-            {days.map((day) => (
-              <button key={day} onClick={() => toggleDay(day)} className={cn("h-9 w-9 rounded-lg text-xs font-medium transition-all", selectedDays.includes(day) ? "bg-white text-black" : "bg-white/5 text-white/40 hover:bg-white/10")}>
-                {day}
-              </button>
-            ))}
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">Departure</label>
-            <input type="time" value={departureTime} onChange={(e) => setDepartureTime(e.target.value)} className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white focus:outline-none" />
-          </div>
-        </div>
-      )}
+      {/* Vehicle & Pricing */}
+      <section className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4 space-y-4">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-white/55">
+          Vehicle &amp; pricing
+        </h2>
 
-      {step === 2 && (
-        <div className="space-y-4">
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">Vehicle</label>
-            {vehicles.length === 0 ? (
-              <p className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 px-4 py-3 text-xs text-yellow-400">
-                No vehicles found. Add a vehicle in your profile first.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {vehicles.map((v) => (
+        <div>
+          <span className="mb-1.5 block text-sm font-medium text-white/80">Vehicle</span>
+          {vehicles.length === 0 ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3">
+              <p className="text-xs text-amber-200">Add a vehicle before publishing an offer.</p>
+              <Link
+                href="/driver/vehicles"
+                className="text-xs font-semibold text-white underline underline-offset-4 whitespace-nowrap"
+              >
+                Add vehicle
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {vehicles.map((v) => {
+                const selected = effectiveVehicleId === v.id;
+                return (
                   <button
                     key={v.id}
+                    type="button"
                     onClick={() => setVehicleId(v.id)}
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-all",
-                      effectiveVehicleId === v.id
-                        ? "border-white bg-white/5"
-                        : "border-white/10 hover:border-white/20"
+                      "flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors cursor-pointer",
+                      selected
+                        ? "border-white bg-white/[0.06]"
+                        : "border-white/10 hover:border-white/25"
                     )}
                   >
-                    <Car className="h-5 w-5 text-white/50" />
-                    <span className="flex-1 text-sm text-white">
+                    <Car className="h-4 w-4 text-white/60 shrink-0" />
+                    <span className="flex-1 text-sm font-medium text-white">
                       {v.make} {v.model}
                       {v.color ? ` · ${v.color}` : ""}
                     </span>
-                    {v.licensePlate && <span className="text-xs text-white/40">{v.licensePlate}</span>}
+                    {v.licensePlate && (
+                      <span className="text-xs text-white/55 font-mono">{v.licensePlate}</span>
+                    )}
                   </button>
-                ))}
-              </div>
-            )}
-          </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">Available Seats</label>
+            <span className="mb-1.5 block text-sm font-medium text-white/80">Seats to share</span>
             <div className="flex gap-2">
               {[1, 2, 3].map((n) => (
-                <button key={n} onClick={() => setSeats(n)} className={cn("flex h-12 w-12 items-center justify-center rounded-xl border text-lg font-semibold transition-all", seats === n ? "border-white bg-white text-black" : "border-white/10 bg-white/5 text-white/60")}>
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={seats === n}
+                  onClick={() => setSeats(n)}
+                  className={cn(
+                    "flex h-11 flex-1 items-center justify-center rounded-xl border text-sm font-semibold transition-colors cursor-pointer tabular-nums",
+                    seats === n
+                      ? "border-white bg-white text-black"
+                      : "border-white/10 bg-white/[0.04] text-white/70 hover:border-white/25"
+                  )}
+                >
                   {n}
                 </button>
               ))}
             </div>
           </div>
-          <Input label="Price per Seat (₹)" type="number" value={pricePerSeat.toString()} onChange={(e) => setPricePerSeat(parseInt(e.target.value) || 0)} />
-          <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0a0a0a] p-3">
-            <span className="text-sm text-white">Women Only</span>
-            <button onClick={() => setWomenOnly(!womenOnly)} className={cn("relative h-6 w-11 rounded-full transition-colors", womenOnly ? "bg-pink-500" : "bg-white/20")}>
-              <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white transition-transform", womenOnly ? "left-[22px]" : "left-0.5")} />
-            </button>
+
+          <Input
+            label="Price per seat (INR)"
+            type="number"
+            min={10}
+            max={500}
+            hint="Between ₹10 and ₹500"
+            value={pricePerSeat.toString()}
+            onChange={(e) => setPricePerSeat(parseInt(e.target.value, 10) || 0)}
+          />
+        </div>
+
+        <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3">
+          <div>
+            <p className="text-sm font-medium text-white">Women-only carpool</p>
+            <p className="text-xs text-white/55">Only match with female riders</p>
           </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={womenOnly}
+            aria-label="Women-only carpool"
+            onClick={() => setWomenOnly((v) => !v)}
+            className={cn(
+              "relative h-7 w-12 rounded-full transition-colors cursor-pointer shrink-0",
+              womenOnly ? "bg-pink-500" : "bg-white/20"
+            )}
+          >
+            <span
+              className={cn(
+                "absolute top-0.5 h-6 w-6 rounded-full bg-white transition-transform",
+                womenOnly ? "left-[22px]" : "left-0.5"
+              )}
+            />
+          </button>
+        </div>
+      </section>
+
+      {publishMutation.isError && (
+        <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {publishError}
         </div>
       )}
 
-      {step === 3 && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-5 space-y-3">
-            <div className="flex justify-between text-sm"><span className="text-white/60">Route</span><span className="text-white">{homeAddress || "Home"} to {workAddress || "Work"}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-white/60">Schedule</span><span className="text-white">{selectedDays.join(", ")}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-white/60">Departure</span><span className="text-white">{departureTime}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-white/60">Seats</span><span className="text-white">{seats}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-white/60">Price/seat</span><span className="text-white">₹{pricePerSeat}</span></div>
-            <div className="flex justify-between text-sm">
-              <span className="text-white/60">Vehicle</span>
-              <span className="text-white">
-                {(() => {
-                  const v = vehicles.find((x) => x.id === effectiveVehicleId);
-                  return v ? `${v.make} ${v.model || ""}` : "—";
-                })()}
-              </span>
-            </div>
-            {womenOnly && <div className="flex justify-between text-sm"><span className="text-white/60">Women Only</span><span className="text-pink-400">Yes</span></div>}
-          </div>
-
-          {publishMutation.isError && (
-            <p className="text-xs text-red-400">{publishError}</p>
-          )}
+      <div className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="text-xs text-white/65 tabular-nums">
+          <p className="text-sm font-semibold text-white">
+            {formatINR(pricePerSeat)} / seat · {seats} seat{seats > 1 ? "s" : ""}
+          </p>
+          <p className="mt-0.5">
+            {selectedDays.length > 0 ? selectedDays.join(", ") : "Select days"} at {departureTime}
+          </p>
         </div>
-      )}
-
-      <div className="flex gap-3">
-        {step > 0 && (
-          <Button variant="outline" className="flex-1" onClick={() => setStep(step - 1)}>
-            <ArrowLeft className="h-4 w-4" /> Back
-          </Button>
-        )}
         <Button
-          className="flex-1"
-          onClick={() => {
-            if (step === steps.length - 1) handlePublish();
-            else setStep(step + 1);
-          }}
-          disabled={
-            (step === 0 && (!homeAddress || !workAddress || !homeCoords || !workCoords)) ||
-            (step === 1 && selectedDays.length === 0) ||
-            (step === 2 && (!effectiveVehicleId || pricePerSeat < 10 || pricePerSeat > 500)) ||
-            publishMutation.isPending
-          }
+          type="button"
+          size="lg"
+          loading={publishMutation.isPending}
+          disabled={!canPublish}
+          onClick={() => publishMutation.mutate()}
         >
-          {step === steps.length - 1
-            ? (publishMutation.isPending ? "Publishing..." : "Publish")
-            : "Continue"} <ArrowRight className="h-4 w-4" />
+          Publish Offer
         </Button>
       </div>
     </div>

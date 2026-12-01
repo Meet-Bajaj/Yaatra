@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useNotificationStore } from "@/stores/notificationStore";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 
 interface Notification {
@@ -65,34 +66,34 @@ export default function NotificationsPage() {
   const markAllMutation = useMutation({
     mutationFn: async () => {
       const unread = notifications.filter((n) => !n.readAt);
-      await Promise.all(
-        unread.map((n) => api.patch(`/notifications/${n.id}/read`))
-      );
+      await Promise.all(unread.map((n) => api.patch(`/notifications/${n.id}/read`)));
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["notifications"] }),
   });
 
-  const markAllRead = () => {
-    const unread = notifications.filter((n) => !n.readAt);
-    if (unread.length === 0) return;
-    markAllMutation.mutate();
-  };
+  const hasUnread = notifications.some((n) => !n.readAt);
 
   return (
-    <div className="animate-fade-in space-y-4 md:space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-white md:text-2xl">Notifications</h1>
-        {notifications.some((n) => !n.readAt) && (
-          <button onClick={markAllRead} className="flex items-center gap-1.5 text-xs text-white/50 hover:text-white transition-colors touch-target">
+    <div className="animate-fade-in space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Notifications</h1>
+        {hasUnread && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            loading={markAllMutation.isPending}
+            onClick={() => markAllMutation.mutate()}
+          >
             <CheckCheck className="h-4 w-4" /> Mark all read
-          </button>
+          </Button>
         )}
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-16 animate-pulse rounded-xl bg-white/5" />
+            <div key={i} className="h-16 animate-shimmer rounded-xl" />
           ))}
         </div>
       ) : notifications.length > 0 ? (
@@ -105,36 +106,51 @@ export default function NotificationsPage() {
               <div
                 key={notification.id}
                 className={cn(
-                  "flex gap-3 rounded-xl border p-3 transition-all",
+                  "flex gap-3 rounded-xl border p-3.5",
                   notification.readAt
-                    ? "border-white/5 bg-[#050505]"
-                    : "border-white/10 bg-[#0a0a0a]"
+                    ? "border-white/[0.06] bg-[#060608]"
+                    : "border-white/15 bg-[#0a0a0c]"
                 )}
               >
-                <div className={cn(
-                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
-                  notification.readAt ? "bg-white/5" : "bg-white/10"
-                )}>
-                  <Icon className="h-5 w-5 text-white/60" />
+                <div
+                  className={cn(
+                    "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                    notification.readAt ? "bg-white/[0.05] text-white/45" : "bg-white/10 text-white"
+                  )}
+                >
+                  <Icon className="h-5 w-5" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <p className={cn("text-sm font-medium", notification.readAt ? "text-white/60" : "text-white")}>
+                    <p
+                      className={cn(
+                        "text-sm font-medium",
+                        notification.readAt ? "text-white/65" : "text-white"
+                      )}
+                    >
                       {payload.title || config.title}
                     </p>
                     {!notification.readAt && (
-                      <div className="h-1.5 w-1.5 rounded-full bg-white shrink-0" />
+                      <span className="h-2 w-2 rounded-full bg-white shrink-0" aria-label="Unread" />
                     )}
                   </div>
-                  <p className="text-xs text-white/50 line-clamp-2">{payload.message || ""}</p>
-                  <p className="mt-1 text-[10px] text-white/40">{formatTimeAgo(notification.createdAt)}</p>
+                  {payload.message && (
+                    <p className="mt-0.5 text-xs text-white/60 line-clamp-2">{payload.message}</p>
+                  )}
+                  <p className="mt-1 text-xs text-white/45 tabular-nums">
+                    {formatTimeAgo(notification.createdAt)}
+                  </p>
                 </div>
               </div>
             );
           })}
         </div>
       ) : (
-        <EmptyState icon={<Bell className="h-12 w-12" />} title="No notifications yet" />
+        <EmptyState
+          icon={<Bell className="h-6 w-6" />}
+          title="No notifications yet"
+          description="Booking confirmations, driver arrivals, and updates appear here."
+        />
       )}
     </div>
   );

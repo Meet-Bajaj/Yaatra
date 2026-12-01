@@ -1,10 +1,15 @@
 "use client";
 
-import { Pause, Play, Trash2, Calendar } from "lucide-react";
+import { useState } from "react";
+import Link from "next/link";
+import { Pause, Play, Trash2, Calendar, Plus } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { API } from "@/lib/endpoints";
-import { cn, formatINR } from "@/lib/utils";
+import { formatINR } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ConfirmSheet } from "@/components/ui/bottom-sheet";
 import { EmptyState } from "@/components/ui/empty-state";
 
 interface RawOffer {
@@ -26,7 +31,6 @@ interface Offer {
   id: string;
   route: string;
   scheduleLine: string;
-  days: string[];
   seats: number;
   price: number;
   active: boolean;
@@ -46,7 +50,6 @@ function mapOffer(raw: RawOffer): Offer {
     id: raw.id,
     route: `${raw.schedule?.pickup?.address || "Pickup"} → ${raw.schedule?.drop?.address || "Drop"}`,
     scheduleLine: [days.join(", "), time].filter(Boolean).join(" · "),
-    days,
     seats: raw.maxPassengers,
     price: Number(raw.pricePerSeat),
     active: raw.status === "ACTIVE",
@@ -56,6 +59,7 @@ function mapOffer(raw: RawOffer): Offer {
 
 export default function DriverOffersPage() {
   const queryClient = useQueryClient();
+  const [deleteTarget, setDeleteTarget] = useState<Offer | null>(null);
 
   const { data: offers = [], isLoading } = useQuery({
     queryKey: ["driver-offers"],
@@ -72,7 +76,10 @@ export default function DriverOffersPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(API.driver.offerById(id)),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["driver-offers"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["driver-offers"] });
+      setDeleteTarget(null);
+    },
   });
 
   const toggleMutation = useMutation({
@@ -82,50 +89,61 @@ export default function DriverOffersPage() {
   });
 
   return (
-    <div className="animate-fade-in space-y-4 md:space-y-6">
-      <h1 className="text-xl font-bold text-white md:text-2xl">My Offers</h1>
+    <div className="animate-fade-in space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight text-white">My Offers</h1>
+        <Link
+          href="/driver/offer-seat"
+          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-white px-4 text-sm font-medium text-black hover:bg-white/90 transition-colors"
+        >
+          <Plus className="h-4 w-4" /> Offer a seat
+        </Link>
+      </div>
 
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2].map((i) => (
-            <div key={i} className="h-28 animate-pulse rounded-2xl bg-white/5" />
+            <div key={i} className="h-28 animate-shimmer rounded-2xl" />
           ))}
         </div>
       ) : offers.length > 0 ? (
-        <div className="space-y-2 sm:space-y-3">
+        <div className="space-y-3">
           {offers.map((offer) => (
-            <div key={offer.id} className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-3 sm:p-4">
-              <div className="mb-3 flex items-start justify-between">
+            <div key={offer.id} className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4">
+              <div className="mb-3 flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-white truncate">{offer.route}</p>
-                  <p className="text-xs text-white/50">{offer.scheduleLine}</p>
+                  <p className="text-sm font-semibold text-white truncate">{offer.route}</p>
+                  <p className="mt-0.5 text-xs text-white/60">{offer.scheduleLine}</p>
                 </div>
-                <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold shrink-0 ml-2", offer.active ? "bg-green-500/15 text-green-400" : "bg-white/10 text-white/50")}>
+                <Badge variant={offer.active ? "success" : "default"}>
                   {offer.active ? "Active" : "Paused"}
-                </span>
+                </Badge>
               </div>
 
-              <div className="mb-3 flex items-center gap-4 text-xs text-white/50">
-                <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {offer.upcoming} upcoming</span>
+              <div className="mb-3 flex flex-wrap items-center gap-4 text-xs text-white/60 tabular-nums">
+                <span className="flex items-center gap-1">
+                  <Calendar className="h-3.5 w-3.5" /> {offer.upcoming} upcoming
+                </span>
                 <span>{offer.seats} seats</span>
                 <span>{formatINR(offer.price)}/seat</span>
               </div>
 
-              <div className="flex gap-1">
-                <button
-                  onClick={() => toggleMutation.mutate({ id: offer.id, active: offer.active })}
+              <div className="flex gap-2 pt-3 border-t border-white/[0.07]">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
                   disabled={toggleMutation.isPending}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/5 text-white/50 hover:bg-white/10 hover:text-white transition-colors disabled:opacity-50 touch-target"
-                  title={offer.active ? "Pause offer" : "Resume offer"}
+                  onClick={() => toggleMutation.mutate({ id: offer.id, active: offer.active })}
                 >
-                  {offer.active ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                </button>
+                  {offer.active ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                  {offer.active ? "Pause" : "Resume"}
+                </Button>
                 <button
-                  onClick={() => {
-                    if (confirm("Delete this offer? Future rides will be cancelled.")) deleteMutation.mutate(offer.id);
-                  }}
-                  disabled={deleteMutation.isPending}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/5 text-red-400/50 hover:bg-red-500/10 hover:text-red-400 transition-colors disabled:opacity-50 touch-target"
+                  type="button"
+                  aria-label="Delete offer"
+                  onClick={() => setDeleteTarget(offer)}
+                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-red-300/80 hover:bg-red-500/15 hover:text-red-300 transition-colors touch-target"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -135,10 +153,30 @@ export default function DriverOffersPage() {
         </div>
       ) : (
         <EmptyState
-          title="No offers yet"
-          description="Create your first carpool offer to start earning"
+          title="No carpool offers yet"
+          description="Publish your daily commute route to share empty seats with riders."
+          action={
+            <Link
+              href="/driver/offer-seat"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-white px-4 text-sm font-medium text-black hover:bg-white/90 transition-colors"
+            >
+              Offer a seat
+            </Link>
+          }
         />
       )}
+
+      <ConfirmSheet
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+        }}
+        title="Delete carpool offer"
+        description={`Delete "${deleteTarget?.route}"? Upcoming scheduled rides on this offer will be cancelled.`}
+        confirmLabel="Delete offer"
+        loading={deleteMutation.isPending}
+      />
     </div>
   );
 }

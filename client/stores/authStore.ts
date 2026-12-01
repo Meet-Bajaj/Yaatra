@@ -33,16 +33,16 @@ export const useAuthStore = create<AuthState>()(
     (set) => ({
       user: null,
       token: null,
-      onboardingComplete: false,
+      onboardingComplete: true,
       _hasHydrated: false,
-      setAuth: (user, token) => set({ user, token }),
+      setAuth: (user, token) => set({ user, token, onboardingComplete: true }),
       setOnboardingComplete: (value) => set({ onboardingComplete: value }),
       updateUser: (userData) =>
         set((state) => ({
           user: state.user ? { ...state.user, ...userData } : null,
         })),
       logout: () => {
-        set({ user: null, token: null, onboardingComplete: false });
+        set({ user: null, token: null, onboardingComplete: true });
         if (typeof window !== "undefined") {
           localStorage.removeItem("yaatra-auth");
         }

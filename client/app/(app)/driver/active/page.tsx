@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { MapPin, Phone, Share2, Check } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
@@ -24,18 +25,19 @@ interface ActiveTrip {
 }
 
 export default function DriverActivePage() {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const { driverPosition } = useLocationStore();
   const [tripId, setTripId] = useState<string | null>(null);
+  const [copiedShare, setCopiedShare] = useState(false);
 
-  // Start sending location updates when trip is active
   useDriverLocation(tripId);
 
   const { data: trip, isLoading } = useQuery({
     queryKey: ["driver-active-trip"],
     queryFn: async () => {
       try {
-        const res = await api.get("/driver/requests");
+        const res = await api.get(API.driver.requests);
         const trips = Array.isArray(res.data) ? res.data : [];
         const active = trips.find(
           (t: ActiveTrip) =>
@@ -71,6 +73,8 @@ export default function DriverActivePage() {
         navigator.share({ title: "Trip location", url: link }).catch(() => {});
       } else if (link) {
         navigator.clipboard.writeText(link);
+        setCopiedShare(true);
+        setTimeout(() => setCopiedShare(false), 2500);
       }
     },
   });
@@ -78,88 +82,109 @@ export default function DriverActivePage() {
   if (isLoading) {
     return (
       <div className="animate-fade-in space-y-4">
-        <h1 className="text-2xl font-bold text-white">Active Trip</h1>
-        <div className="h-48 animate-pulse rounded-2xl bg-white/5" />
-        <div className="h-24 animate-pulse rounded-2xl bg-white/5" />
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Active Trip</h1>
+        <div className="h-48 animate-shimmer rounded-2xl" />
+        <div className="h-24 animate-shimmer rounded-2xl" />
       </div>
     );
   }
 
   if (!trip) {
     return (
-      <div className="animate-fade-in space-y-4">
-        <h1 className="text-2xl font-bold text-white">Active Trip</h1>
-        <EmptyState title="No active trip" description="You don't have an active trip right now" />
+      <div className="animate-fade-in space-y-5">
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Active Trip</h1>
+        <EmptyState
+          title="No active trip"
+          description="Accepted ride requests appear here while in progress."
+          action={
+            <Button type="button" size="sm" onClick={() => router.push("/driver/requests")}>
+              View requests
+            </Button>
+          }
+        />
       </div>
     );
   }
 
-  const pickup = trip.pickupLat && trip.pickupLng
-    ? { lat: trip.pickupLat, lng: trip.pickupLng }
-    : { lat: 12.9352, lng: 77.6245 };
-  const dropoff = trip.dropLat && trip.dropLng
-    ? { lat: trip.dropLat, lng: trip.dropLng }
-    : { lat: 12.9716, lng: 77.5946 };
+  const pickup =
+    trip.pickupLat && trip.pickupLng
+      ? { lat: trip.pickupLat, lng: trip.pickupLng }
+      : { lat: 12.9352, lng: 77.6245 };
+  const dropoff =
+    trip.dropLat && trip.dropLng
+      ? { lat: trip.dropLat, lng: trip.dropLng }
+      : { lat: 12.9716, lng: 77.5946 };
 
   return (
     <div className="animate-fade-in space-y-4">
-      <h1 className="text-2xl font-bold text-white">Active Trip</h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-white">Active Trip</h1>
 
       <LiveTrackingMap
         pickup={pickup}
         dropoff={dropoff}
         driverPosition={driverPosition}
-        height="192px"
+        height="210px"
       />
 
-      <div className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-4 space-y-3">
-        <div className="flex items-center gap-2 text-sm text-white/60">
-          <MapPin className="h-4 w-4 text-white/30" />
+      <div className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4 space-y-3">
+        <div className="flex items-start gap-2.5 text-sm text-white/80">
+          <MapPin className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
           <span>Pickup: {trip.pickupAddress || "—"}</span>
         </div>
-        <div className="flex items-center gap-2 text-sm text-white/60">
-          <MapPin className="h-4 w-4 text-white/30" />
+        <div className="flex items-start gap-2.5 text-sm text-white/80">
+          <MapPin className="h-4 w-4 text-red-400 mt-0.5 shrink-0" />
           <span>Dropoff: {trip.dropAddress || "—"}</span>
         </div>
-        <div className="border-t border-white/10 pt-3">
-          <p className="text-sm text-white">{trip.rider?.name || "Rider"}</p>
-          <p className="text-xs text-white/40">{trip.rider?.phone || ""}</p>
+        <div className="border-t border-white/[0.08] pt-3">
+          <p className="text-sm font-medium text-white">{trip.rider?.name || "Rider"}</p>
+          {trip.rider?.phone && (
+            <p className="text-xs text-white/60 tabular-nums">{trip.rider.phone}</p>
+          )}
         </div>
       </div>
 
-      <div className="flex gap-2">
-        <button
+      <div className="flex gap-2.5">
+        <Button
+          type="button"
+          variant="outline"
+          className="flex-1"
           onClick={() => shareMutation.mutate(trip.id)}
-          className="flex h-12 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 text-sm text-white/60 hover:bg-white/10 flex-1"
         >
-          <Share2 className="h-4 w-4" /> Share
-        </button>
-        <button
-          onClick={() => {
-            if (navigator.share) {
-              navigator.share({ title: "Call rider" }).catch(() => {});
-            }
-          }}
-          className="flex h-12 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 text-sm text-white/60 hover:bg-white/10 flex-1"
-        >
-          <Phone className="h-4 w-4" /> Call
-        </button>
+          <Share2 className="h-4 w-4" />
+          {copiedShare ? "Link copied" : "Share trip"}
+        </Button>
+        {trip.rider?.phone ? (
+          <a
+            href={`tel:${trip.rider.phone}`}
+            className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.02] px-5 text-sm font-medium text-white hover:bg-white/[0.07] transition-colors"
+          >
+            <Phone className="h-4 w-4" /> Call rider
+          </a>
+        ) : (
+          <Button type="button" variant="outline" className="flex-1" disabled>
+            <Phone className="h-4 w-4" /> Call rider
+          </Button>
+        )}
       </div>
 
       {trip.status === "DRIVER_ASSIGNED" && (
         <Button
+          type="button"
+          size="lg"
           className="w-full"
+          loading={arriveMutation.isPending}
           onClick={() => arriveMutation.mutate(trip.id)}
-          disabled={arriveMutation.isPending}
         >
           <Check className="h-4 w-4" /> Mark Arrived
         </Button>
       )}
       {(trip.status === "ARRIVING" || trip.status === "IN_PROGRESS") && (
         <Button
+          type="button"
+          size="lg"
           className="w-full"
+          loading={completeMutation.isPending}
           onClick={() => completeMutation.mutate(trip.id)}
-          disabled={completeMutation.isPending}
         >
           <Check className="h-4 w-4" /> Complete Trip
         </Button>

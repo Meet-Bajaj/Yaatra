@@ -1,12 +1,15 @@
 "use client";
 
-import { Calendar, Pause, Play, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { Calendar, Pause, Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { API } from "@/lib/endpoints";
-import { cn, formatINR } from "@/lib/utils";
+import { formatINR } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmSheet } from "@/components/ui/bottom-sheet";
 import { EmptyState } from "@/components/ui/empty-state";
 
 interface RoutePoint {
@@ -73,6 +76,7 @@ function routeOf(s?: OfferSchedule): string {
 export default function SchedulesPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ["schedules"],
@@ -97,16 +101,19 @@ export default function SchedulesPage() {
 
   const cancelMutation = useMutation({
     mutationFn: (instanceId: string) => api.post(API.rides.cancelInstance(instanceId)),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["schedules"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["schedules"] });
+      setCancelTargetId(null);
+    },
   });
 
   if (isLoading) {
     return (
-      <div className="animate-fade-in space-y-6">
-        <h1 className="text-2xl font-bold text-white">Schedules</h1>
+      <div className="animate-fade-in space-y-5">
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Schedules</h1>
         <div className="space-y-3">
           {[1, 2].map((i) => (
-            <div key={i} className="h-28 animate-pulse rounded-2xl bg-white/5" />
+            <div key={i} className="h-28 animate-shimmer rounded-2xl" />
           ))}
         </div>
       </div>
@@ -115,19 +122,19 @@ export default function SchedulesPage() {
 
   if (asRider.length === 0 && asDriver.length === 0) {
     return (
-      <div className="animate-fade-in space-y-6">
-        <h1 className="text-2xl font-bold text-white">Schedules</h1>
+      <div className="animate-fade-in space-y-5">
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Schedules</h1>
         <EmptyState
-          icon={<Calendar className="h-8 w-8 text-white/20" />}
+          icon={<Calendar className="h-6 w-6" />}
           title="No recurring schedules"
           description="Plan a commute to book recurring carpools, or offer a seat as a driver."
           action={
-            <div className="mt-4 flex gap-2">
-              <Button size="sm" onClick={() => router.push("/plan-commute")}>
-                Plan Commute
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button type="button" size="sm" onClick={() => router.push("/plan-commute")}>
+                Plan commute
               </Button>
-              <Button size="sm" variant="outline" onClick={() => router.push("/driver/offer-seat")}>
-                Offer a Seat
+              <Button type="button" size="sm" variant="outline" onClick={() => router.push("/driver/offer-seat")}>
+                Offer a seat
               </Button>
             </div>
           }
@@ -138,64 +145,58 @@ export default function SchedulesPage() {
 
   return (
     <div className="animate-fade-in space-y-6">
-      <h1 className="text-2xl font-bold text-white">Schedules</h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-white">Schedules</h1>
 
       {asRider.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-white/50">Booked Commutes</h2>
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-white/55">
+            Booked commutes
+          </h2>
           {asRider.map((booking) => {
             const ride = booking.instance?.ride;
             return (
-              <div key={booking.id} className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-4">
+              <div key={booking.id} className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4">
                 <div className="mb-3 flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-white">{routeOf(ride?.schedule)}</p>
-                    <p className="text-xs text-white/40">
+                    <p className="text-sm font-semibold text-white">{routeOf(ride?.schedule)}</p>
+                    <p className="mt-0.5 text-xs text-white/60 tabular-nums">
                       {formatDate(booking.instance?.date)} · {formatTime(booking.instance?.departureTime)}
                     </p>
-                    <p className="text-xs text-white/40">
+                    <p className="mt-0.5 text-xs text-white/55">
                       Driver: {ride?.driver?.user?.name || "Assigned soon"}
                       {ride?.vehicle?.make ? ` · ${ride.vehicle.make} ${ride.vehicle.model || ""}` : ""}
                     </p>
                   </div>
-                  <span
-                    className={cn(
-                      "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                  <Badge
+                    variant={
                       booking.bookingStatus === "CONFIRMED"
-                        ? "bg-green-500/15 text-green-400"
+                        ? "success"
                         : booking.bookingStatus === "PENDING"
-                          ? "bg-yellow-500/15 text-yellow-400"
-                          : "bg-white/10 text-white/40"
-                    )}
+                          ? "warning"
+                          : "default"
+                    }
                   >
                     {booking.bookingStatus}
-                  </span>
+                  </Badge>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-white">
+                <div className="flex items-center justify-between pt-3 border-t border-white/[0.07]">
+                  <p className="text-sm font-semibold text-white tabular-nums">
                     {formatINR(Number(booking.fareTotal))}
-                    <span className="text-xs font-normal text-white/40">
+                    <span className="text-xs font-normal text-white/55">
                       {" "}· {booking.seatCount} seat{booking.seatCount > 1 ? "s" : ""}
                     </span>
                   </p>
-                  <div className="flex gap-1">
-                    <button
-                      onClick={() => {
-                        if (booking.instance?.id && confirm("Cancel this booked instance?")) {
-                          cancelMutation.mutate(booking.instance.id);
-                        }
-                      }}
-                      disabled={cancelMutation.isPending}
-                      className="rounded-lg bg-white/5 px-3 py-1.5 text-xs text-red-400/70 hover:bg-red-500/10 hover:text-red-400 transition-colors disabled:opacity-50 touch-target"
+                  {booking.instance?.id && booking.bookingStatus !== "CANCELLED" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => setCancelTargetId(booking.instance!.id)}
                     >
-                      {cancelMutation.isPending && cancelMutation.variables === booking.instance?.id ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        "Cancel"
-                      )}
-                    </button>
-                  </div>
+                      Cancel ride
+                    </Button>
+                  )}
                 </div>
               </div>
             );
@@ -205,57 +206,69 @@ export default function SchedulesPage() {
 
       {asDriver.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-white/50">My Offers</h2>
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-white/55">
+            My offered routes
+          </h2>
           {asDriver.map((offer) => {
             const active = offer.status === "ACTIVE";
             const slots = offer.schedule?.slots ?? [];
             const days = slots.map((s) => s.day).filter(Boolean).join(", ");
             const time = slots[0]?.departureTime ? formatTime(slots[0].departureTime) : "";
             return (
-              <div key={offer.id} className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-4">
-                <div className="mb-3 flex items-start justify-between">
+              <div key={offer.id} className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4">
+                <div className="mb-3 flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-white">{routeOf(offer.schedule)}</p>
-                    <p className="text-xs text-white/40">
+                    <p className="text-sm font-semibold text-white">{routeOf(offer.schedule)}</p>
+                    <p className="mt-0.5 text-xs text-white/60 tabular-nums">
                       {[days, time].filter(Boolean).join(" · ") || "Schedule"}
                     </p>
-                    <p className="text-xs text-white/40">
-                      {offer.vehicle
-                        ? `${offer.vehicle.make} ${offer.vehicle.model || ""}${offer.vehicle.licensePlate ? ` · ${offer.vehicle.licensePlate}` : ""}`
-                        : ""}
-                    </p>
-                  </div>
-                  <span
-                    className={cn(
-                      "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                      active ? "bg-green-500/15 text-green-400" : "bg-white/10 text-white/40"
+                    {offer.vehicle && (
+                      <p className="mt-0.5 text-xs text-white/55">
+                        {offer.vehicle.make} {offer.vehicle.model || ""}
+                        {offer.vehicle.licensePlate ? ` · ${offer.vehicle.licensePlate}` : ""}
+                      </p>
                     )}
-                  >
+                  </div>
+                  <Badge variant={active ? "success" : "default"}>
                     {active ? "Active" : "Paused"}
-                  </span>
+                  </Badge>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-white">
+                <div className="flex items-center justify-between pt-3 border-t border-white/[0.07]">
+                  <p className="text-sm font-semibold text-white tabular-nums">
                     {formatINR(Number(offer.pricePerSeat))}
-                    <span className="text-xs font-normal text-white/40">/seat · {offer.maxPassengers} seats</span>
+                    <span className="text-xs font-normal text-white/55">
+                      /seat · {offer.maxPassengers} seats
+                    </span>
                   </p>
-                  <div className="flex gap-1">
-                    <button
-                      onClick={() => toggleMutation.mutate({ id: offer.id, active })}
-                      disabled={toggleMutation.isPending}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 text-white/50 hover:bg-white/10 hover:text-white transition-colors disabled:opacity-50 touch-target"
-                      title={active ? "Pause offer" : "Resume offer"}
-                    >
-                      {active ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                    </button>
-                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={toggleMutation.isPending}
+                    onClick={() => toggleMutation.mutate({ id: offer.id, active })}
+                  >
+                    {active ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                    {active ? "Pause" : "Resume"}
+                  </Button>
                 </div>
               </div>
             );
           })}
         </section>
       )}
+
+      <ConfirmSheet
+        open={Boolean(cancelTargetId)}
+        onClose={() => setCancelTargetId(null)}
+        onConfirm={() => {
+          if (cancelTargetId) cancelMutation.mutate(cancelTargetId);
+        }}
+        title="Cancel scheduled ride"
+        description="This cancels your seat for this commute occurrence. You can rebook another match anytime."
+        confirmLabel="Cancel ride"
+        loading={cancelMutation.isPending}
+      />
     </div>
   );
 }

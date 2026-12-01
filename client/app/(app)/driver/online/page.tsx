@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Wifi, WifiOff, MapPin, Loader2 } from "lucide-react";
+import { Wifi, WifiOff, MapPin } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { API } from "@/lib/endpoints";
@@ -92,9 +92,9 @@ export default function DriverOnlinePage() {
     },
     onError: (err: Error) => {
       if (err.message.includes("Geolocation")) {
-        setGeoError("Location access is required to go online");
+        setGeoError("Location access is required to go online. Enable browser location and retry.");
       } else {
-        setGeoError(err.message || "Failed to go online");
+        setGeoError(err.message || "Could not update online status.");
       }
     },
   });
@@ -102,57 +102,68 @@ export default function DriverOnlinePage() {
   const isOnline = profile?.isOnline ?? false;
 
   return (
-    <div className="animate-fade-in space-y-4 md:space-y-6">
-      <h1 className="text-xl font-bold text-white md:text-2xl">Go Online</h1>
+    <div className="animate-fade-in space-y-5">
+      <h1 className="text-2xl font-semibold tracking-tight text-white">Go Online</h1>
 
-      <div className="flex flex-col items-center rounded-2xl border border-white/10 bg-[#0a0a0a] p-6 md:p-8">
-        <div className={cn("mb-6 flex h-20 w-20 items-center justify-center rounded-full transition-all md:h-24 md:w-24", isOnline ? "bg-white" : "bg-white/5")}>
-          {isOnline ? <Wifi className="h-8 w-8 text-black md:h-10 md:w-10" /> : <WifiOff className="h-8 w-8 text-white/50 md:h-10 md:w-10" />}
+      <div className="flex flex-col items-center rounded-2xl border border-white/10 bg-[#0a0a0c] p-7 text-center">
+        <div
+          className={cn(
+            "mb-5 flex h-20 w-20 items-center justify-center rounded-full transition-colors",
+            isOnline ? "bg-white text-black" : "bg-white/[0.06] text-white/55"
+          )}
+        >
+          {isOnline ? <Wifi className="h-8 w-8" /> : <WifiOff className="h-8 w-8" />}
         </div>
-        <p className="mb-1 text-lg font-semibold text-white">{isOnline ? "You're Online" : "You're Offline"}</p>
-        <p className="mb-2 text-sm text-white/60">{isOnline ? "Receiving ride requests" : "Go online to start receiving rides"}</p>
+        <p className="text-lg font-semibold text-white">
+          {isOnline ? "You're online" : "You're offline"}
+        </p>
+        <p className="mt-1 mb-4 text-sm text-white/60">
+          {isOnline
+            ? "Visible to nearby riders requesting an on-demand trip"
+            : "Share your live location to start receiving ride requests"}
+        </p>
 
         {!isOnline && (
-          <div className="mb-4 flex items-center gap-1.5 rounded-lg bg-white/5 px-3 py-1.5">
-            <MapPin className="h-3 w-3 text-white/40" />
-            <span className="text-[11px] text-white/40">Location required</span>
+          <div className="mb-4 inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white/60">
+            <MapPin className="h-3.5 w-3.5" />
+            <span>Browser location required</span>
           </div>
         )}
 
         {geoError && (
-          <p className="mb-3 text-xs text-red-400">{geoError}</p>
+          <p role="alert" className="mb-4 text-xs text-red-400">
+            {geoError}
+          </p>
         )}
 
         <Button
+          type="button"
           onClick={() => toggleMutation.mutate(!isOnline)}
           variant={isOnline ? "destructive" : "default"}
           size="lg"
           className="w-full max-w-xs"
-          disabled={toggleMutation.isPending}
+          loading={toggleMutation.isPending}
         >
-          {toggleMutation.isPending ? (
-            <span className="flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              {isOnline ? "Going offline..." : "Getting location..."}
-            </span>
-          ) : isOnline ? "Go Offline" : "Go Online"}
+          {isOnline ? "Go Offline" : "Go Online"}
         </Button>
       </div>
 
-      <div className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-4 space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-white/50">Today&apos;s Summary</h3>
-        <div className="grid grid-cols-3 gap-3 text-center">
+      <div className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-5">
+        <h2 className="mb-3.5 text-xs font-semibold uppercase tracking-wider text-white/55">
+          Today&apos;s summary
+        </h2>
+        <div className="grid grid-cols-3 gap-4 text-center tabular-nums">
           <div>
-            <p className="text-lg font-bold text-white">{earnings?.todayTrips ?? 0}</p>
-            <p className="text-[10px] text-white/50">Rides</p>
+            <p className="text-xl font-semibold text-white">{earnings?.todayTrips ?? 0}</p>
+            <p className="mt-0.5 text-xs text-white/55">Rides</p>
           </div>
           <div>
-            <p className="text-lg font-bold text-white">{formatINR(earnings?.todayEarnings ?? 0)}</p>
-            <p className="text-[10px] text-white/50">Earned</p>
+            <p className="text-xl font-semibold text-white">{formatINR(earnings?.todayEarnings ?? 0)}</p>
+            <p className="mt-0.5 text-xs text-white/55">Today</p>
           </div>
           <div>
-            <p className="text-lg font-bold text-white">{formatINR(earnings?.totalEarnings ?? 0)}</p>
-            <p className="text-[10px] text-white/50">All Time</p>
+            <p className="text-xl font-semibold text-white">{formatINR(earnings?.totalEarnings ?? 0)}</p>
+            <p className="mt-0.5 text-xs text-white/55">All time</p>
           </div>
         </div>
       </div>

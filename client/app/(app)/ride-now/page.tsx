@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { MapPin, Navigation, Clock, Search, Loader2 } from "lucide-react";
+import { MapPin, Navigation, Briefcase, Search, Loader2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useRideSearchStore } from "@/stores/rideSearchStore";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ export default function RideNowPage() {
   const [pickupInput, setPickupInput] = useState(pickup?.address || "");
   const [dropoffInput, setDropoffInput] = useState(dropoff?.address || "");
   const [geoLoading, setGeoLoading] = useState(false);
+  const [geoError, setGeoError] = useState("");
 
   const { data: savedPlaces = [] } = useQuery({
     queryKey: ["places"],
@@ -39,12 +40,16 @@ export default function RideNowPage() {
 
   const handleSearch = () => {
     if (!pickupInput || !dropoffInput || !pickup || !dropoff) return;
-    router.push("/ride-now/searching");
+    router.push("/ride-now/options");
   };
 
   const handleUseCurrentLocation = () => {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation) {
+      setGeoError("Location access is unavailable in this browser.");
+      return;
+    }
     setGeoLoading(true);
+    setGeoError("");
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const { latitude, longitude } = position.coords;
@@ -53,28 +58,26 @@ export default function RideNowPage() {
         setGeoLoading(false);
       },
       () => {
-        setPickupInput("Current Location");
-        setPickup({ address: "Current Location", lat: 12.9716, lng: 77.5946 });
+        setGeoError("Could not read your location. Enter a pickup address instead.");
         setGeoLoading(false);
-      }
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
     );
   };
 
-  const canSearch = pickupInput && dropoffInput && pickup?.lat && dropoff?.lat;
+  const canSearch = Boolean(pickupInput && dropoffInput && pickup?.lat && dropoff?.lat);
 
   return (
-    <div className="animate-fade-in space-y-4 md:space-y-6">
+    <div className="animate-fade-in space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-white md:text-2xl">Ride Now</h1>
-        <p className="text-sm text-white/60">Find a ride near you</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Ride Now</h1>
+        <p className="mt-0.5 text-sm text-white/60">Enter your pickup and destination</p>
       </div>
 
-      <div className="relative rounded-2xl border border-white/10 bg-[#0a0a0a] p-4">
-        <div className="absolute left-8 top-4 bottom-4 w-px bg-white/10" />
-
-        <div className="relative mb-4">
-          <div className="absolute left-[-8px] top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-2 border-white bg-black" />
-          <div className="pl-6">
+      <div className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4 space-y-3">
+        <div className="flex items-center gap-3">
+          <span className="h-2.5 w-2.5 rounded-full border-2 border-white bg-black shrink-0" aria-hidden="true" />
+          <div className="flex-1 min-w-0">
             <AddressAutocomplete
               value={pickupInput}
               onChange={setPickupInput}
@@ -84,9 +87,9 @@ export default function RideNowPage() {
           </div>
         </div>
 
-        <div className="relative">
-          <div className="absolute left-[-8px] top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-2 border-white bg-white" />
-          <div className="pl-6">
+        <div className="flex items-center gap-3">
+          <span className="h-2.5 w-2.5 rounded-full bg-white shrink-0" aria-hidden="true" />
+          <div className="flex-1 min-w-0">
             <AddressAutocomplete
               value={dropoffInput}
               onChange={setDropoffInput}
@@ -98,56 +101,65 @@ export default function RideNowPage() {
       </div>
 
       <button
+        type="button"
         onClick={handleUseCurrentLocation}
         disabled={geoLoading}
-        className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 text-left transition-colors hover:bg-white/5 active:bg-white/10 touch-target"
+        className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0c] p-3.5 text-left transition-colors hover:border-white/20 hover:bg-white/[0.04] touch-target cursor-pointer"
       >
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 shrink-0">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white shrink-0">
           {geoLoading ? (
-            <Loader2 className="h-5 w-5 text-white animate-spin" />
+            <Loader2 className="h-5 w-5 animate-spin" />
           ) : (
-            <Navigation className="h-5 w-5 text-white" />
+            <Navigation className="h-5 w-5" />
           )}
         </div>
         <div>
           <p className="text-sm font-medium text-white">Use current location</p>
-          <p className="text-xs text-white/50">Detect your location automatically</p>
+          <p className="text-xs text-white/60">Fill pickup automatically with GPS</p>
         </div>
       </button>
 
+      {geoError && (
+        <p role="alert" className="text-xs text-red-400">
+          {geoError}
+        </p>
+      )}
+
       {savedPlaces.length > 0 && (
-        <div>
-          <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-white/30">
-            Saved Places
-          </p>
+        <section>
+          <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-white/50">
+            Saved places
+          </h2>
           <div className="space-y-2">
             {savedPlaces.map((place) => (
               <button
                 key={place.id}
+                type="button"
                 onClick={() => {
                   setDropoffInput(place.address);
                   setDropoff({ address: place.address, lat: place.lat, lng: place.lng });
                 }}
-                className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 text-left transition-colors hover:bg-white/5 active:bg-white/10 touch-target"
+                className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0c] p-3.5 text-left transition-colors hover:border-white/20 hover:bg-white/[0.04] touch-target cursor-pointer"
               >
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 shrink-0">
-                  {place.label === "Home" ? (
-                    <MapPin className="h-5 w-5 text-white/60" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.07] text-white/70 shrink-0">
+                  {place.label.toLowerCase() === "work" || place.label.toLowerCase() === "office" ? (
+                    <Briefcase className="h-4 w-4" />
                   ) : (
-                    <Clock className="h-5 w-5 text-white/60" />
+                    <MapPin className="h-4 w-4" />
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-white truncate">{place.name}</p>
-                  <p className="text-xs text-white/50 truncate">{place.address}</p>
+                  <p className="text-xs text-white/60 truncate">{place.address}</p>
                 </div>
               </button>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
       <Button
+        type="button"
         onClick={handleSearch}
         className="w-full"
         size="lg"

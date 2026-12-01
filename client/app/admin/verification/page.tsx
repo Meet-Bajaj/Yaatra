@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, X, FileText, Loader2, Eye, ChevronDown, ChevronUp } from "lucide-react";
+import { Check, X, FileText, Eye, ChevronDown, ChevronUp } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { API } from "@/lib/endpoints";
@@ -78,7 +78,6 @@ export default function AdminVerificationPage() {
   const hasNext = skip + PAGE_SIZE < total;
   const hasPrev = page > 0;
 
-  // Group documents by userId
   const groupedByUser: UserDocs[] = [];
   const userMap = new Map<string, UserDocs>();
   for (const doc of documents) {
@@ -105,16 +104,12 @@ export default function AdminVerificationPage() {
     },
   });
 
-  const handleApprove = (doc: DocEntry) => {
-    verifyMutation.mutate({ id: doc.id, action: "PASSED" });
-  };
-
   const handleReject = () => {
     if (!selectedDoc) return;
     verifyMutation.mutate({
       id: selectedDoc.id,
       action: "FAILED",
-      rejectionReason: rejectReason || "Document does not meet requirements",
+      rejectionReason: rejectReason.trim() || "Document does not meet requirements",
     });
   };
 
@@ -122,7 +117,7 @@ export default function AdminVerificationPage() {
     try {
       const res = await api.get(API.admin.docUrl(doc.id));
       setPreviewUrl(res.data.url);
-      setPreviewName(`${doc.user?.name || "user"} - ${docTypeLabels[doc.type] || doc.type}`);
+      setPreviewName(`${doc.user?.name || "User"} · ${docTypeLabels[doc.type] || doc.type}`);
     } catch {
       setPreviewUrl(null);
     }
@@ -138,63 +133,66 @@ export default function AdminVerificationPage() {
   };
 
   return (
-    <div className="animate-fade-in space-y-4 md:space-y-6">
+    <div className="animate-fade-in space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-white md:text-2xl">Document Verification</h1>
-        <span className="text-xs text-white/40">{total} pending</span>
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Document Verification</h1>
+        <span className="text-xs text-white/60 tabular-nums">{total} in queue</span>
       </div>
 
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-24 animate-pulse rounded-2xl bg-white/5" />
+            <div key={i} className="h-24 animate-shimmer rounded-2xl" />
           ))}
         </div>
       ) : groupedByUser.length > 0 ? (
         <>
           <div className="space-y-3">
             {groupedByUser.map((group) => (
-              <div key={group.user.id} className="rounded-2xl border border-white/10 bg-[#0a0a0a] overflow-hidden">
-                {/* ─── User Header ─────────────────────── */}
+              <div key={group.user.id} className="rounded-2xl border border-white/10 bg-[#0a0a0c] overflow-hidden">
                 <button
+                  type="button"
+                  aria-expanded={group.expanded}
                   onClick={() => toggleUserExpand(group.user.id)}
-                  className="flex w-full items-center gap-3 p-3 sm:p-4 text-left hover:bg-white/5 transition-colors touch-target"
+                  className="flex w-full items-center gap-3 p-4 text-left hover:bg-white/[0.03] transition-colors cursor-pointer touch-target"
                 >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-sm font-bold text-white shrink-0">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-sm font-semibold text-white shrink-0">
                     {group.user.name?.[0] || "?"}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{group.user.name}</p>
-                    <p className="text-xs text-white/50">
+                    <p className="text-sm font-semibold text-white truncate">{group.user.name}</p>
+                    <p className="text-xs text-white/60 tabular-nums truncate">
                       {group.user.phone}
                       {group.user.email ? ` · ${group.user.email}` : ""}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="rounded-full bg-yellow-500/15 px-2 py-0.5 text-[10px] font-semibold text-yellow-400">
+                    <Badge variant="warning">
                       {group.docs.length} doc{group.docs.length > 1 ? "s" : ""}
-                    </span>
+                    </Badge>
                     {group.expanded ? (
-                      <ChevronUp className="h-4 w-4 text-white/40" />
+                      <ChevronUp className="h-4 w-4 text-white/50" />
                     ) : (
-                      <ChevronDown className="h-4 w-4 text-white/40" />
+                      <ChevronDown className="h-4 w-4 text-white/50" />
                     )}
                   </div>
                 </button>
 
-                {/* ─── Documents List ──────────────────── */}
                 {group.expanded && (
-                  <div className="border-t border-white/5 space-y-0">
+                  <div className="border-t border-white/[0.08]">
                     {group.docs.map((doc) => (
-                      <div key={doc.id} className="flex items-center gap-3 border-b border-white/5 last:border-b-0 p-3 sm:px-4 sm:py-3">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/5 shrink-0">
-                          <FileText className="h-4 w-4 text-white/50" />
+                      <div
+                        key={doc.id}
+                        className="flex flex-wrap items-center gap-3 border-b border-white/[0.06] last:border-b-0 p-4"
+                      >
+                        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/[0.06] text-white/60 shrink-0">
+                          <FileText className="h-4 w-4" />
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium text-white">
                             {docTypeLabels[doc.type] || doc.type}
                           </p>
-                          <p className="text-[10px] text-white/40">
+                          <p className="text-xs text-white/50 tabular-nums truncate">
                             {doc.uploadedAt ? new Date(doc.uploadedAt).toLocaleDateString() : ""}
                             {doc.s3Key ? ` · ${doc.s3Key.split("/").pop()}` : ""}
                           </p>
@@ -215,9 +213,10 @@ export default function AdminVerificationPage() {
                         <div className="flex items-center gap-1.5 shrink-0">
                           {doc.s3Key && (
                             <button
+                              type="button"
+                              aria-label="Preview document"
                               onClick={() => handlePreview(doc)}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 text-white/50 hover:bg-white/10 hover:text-white transition-colors touch-target"
-                              title="Preview document"
+                              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-white/65 hover:bg-white/10 hover:text-white transition-colors touch-target"
                             >
                               <Eye className="h-4 w-4" />
                             </button>
@@ -226,34 +225,32 @@ export default function AdminVerificationPage() {
                           {doc.status === "PENDING" && (
                             <>
                               <button
+                                type="button"
+                                aria-label="Reject document"
                                 onClick={() => {
                                   setSelectedDoc(doc);
                                   setRejectReason("");
                                 }}
                                 disabled={verifyMutation.isPending}
-                                className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-500/10 text-red-400/60 hover:bg-red-500/20 hover:text-red-400 transition-colors touch-target disabled:opacity-50"
-                                title="Reject"
+                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-300 hover:bg-red-500/20 transition-colors touch-target disabled:opacity-50"
                               >
                                 <X className="h-4 w-4" />
                               </button>
                               <button
-                                onClick={() => handleApprove(doc)}
+                                type="button"
+                                aria-label="Approve document"
+                                onClick={() => verifyMutation.mutate({ id: doc.id, action: "PASSED" })}
                                 disabled={verifyMutation.isPending}
-                                className="flex h-8 w-8 items-center justify-center rounded-lg bg-green-500/10 text-green-400/60 hover:bg-green-500/20 hover:text-green-400 transition-colors touch-target disabled:opacity-50"
-                                title="Approve"
+                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/20 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 transition-colors touch-target disabled:opacity-50"
                               >
-                                {verifyMutation.isPending && selectedDoc?.id === doc.id ? (
-                                  <Loader2 className="h-4 w-4 animate-spin" />
-                                ) : (
-                                  <Check className="h-4 w-4" />
-                                )}
+                                <Check className="h-4 w-4" />
                               </button>
                             </>
                           )}
                         </div>
 
                         {doc.status === "FAILED" && doc.rejectionReason && (
-                          <p className="w-full text-[10px] text-red-400/70 mt-1 pl-12">
+                          <p className="w-full text-xs text-red-300/85 pl-12">
                             Rejected: {doc.rejectionReason}
                           </p>
                         )}
@@ -265,66 +262,84 @@ export default function AdminVerificationPage() {
             ))}
           </div>
 
-          {/* ─── Pagination ──────────────────────────── */}
           {totalPages > 1 && (
             <div className="flex items-center justify-between pt-2">
-              <button
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
                 onClick={() => setPage((p) => p - 1)}
                 disabled={!hasPrev}
-                className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-medium text-white/60 hover:bg-white/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed touch-target"
               >
                 Previous
-              </button>
-              <span className="text-xs text-white/40">
+              </Button>
+              <span className="text-xs text-white/60 tabular-nums">
                 Page {page + 1} of {totalPages}
               </span>
-              <button
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
                 onClick={() => setPage((p) => p + 1)}
                 disabled={!hasNext}
-                className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-medium text-white/60 hover:bg-white/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed touch-target"
               >
                 Next
-              </button>
+              </Button>
             </div>
           )}
         </>
       ) : (
-        <EmptyState icon={<FileText className="h-12 h-12" />} title="No documents in queue" />
+        <EmptyState
+          icon={<FileText className="h-6 w-6" />}
+          title="No documents waiting for review"
+          description="Uploaded driver KYC documents appear here when pending approval."
+        />
       )}
 
-      {/* ─── Reject Reason Sheet ─────────────────────── */}
       <BottomSheet
-        open={!!selectedDoc}
-        onClose={() => { setSelectedDoc(null); setRejectReason(""); }}
-        title="Reject Document"
+        open={Boolean(selectedDoc)}
+        onClose={() => {
+          setSelectedDoc(null);
+          setRejectReason("");
+        }}
+        title="Reject document"
       >
         <div className="space-y-4">
-          <p className="text-sm text-white/60">
-            Provide a reason for rejecting {selectedDoc?.user?.name}&apos;s{" "}
-            {docTypeLabels[selectedDoc?.type || ""] || selectedDoc?.type?.replace("_", " ")} document.
+          <p className="text-sm text-white/65">
+            Explain why {selectedDoc?.user?.name}&apos;s{" "}
+            {docTypeLabels[selectedDoc?.type || ""] || selectedDoc?.type?.replace("_", " ")} could not be approved.
           </p>
-          <textarea
-            value={rejectReason}
-            onChange={(e) => setRejectReason(e.target.value)}
-            placeholder="e.g. Document is blurry, expired, or illegible..."
-            className="h-24 w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white placeholder:text-white/40 focus:border-white/30 focus:outline-none focus:ring-1 focus:ring-white/20 resize-none touch-target"
-          />
+          <div>
+            <label htmlFor="reject-reason" className="mb-1.5 block text-sm font-medium text-white/80">
+              Rejection reason
+            </label>
+            <textarea
+              id="reject-reason"
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="e.g. Image is blurry or document is expired..."
+              className="h-24 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-white placeholder:text-white/40 focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-white/15 resize-none"
+            />
+          </div>
           <Button
-            variant="outline"
-            className="w-full border-red-500/30 text-red-400 hover:bg-red-500/10"
+            type="button"
+            variant="destructive"
+            className="w-full"
             size="lg"
+            loading={verifyMutation.isPending}
             onClick={handleReject}
-            disabled={verifyMutation.isPending}
           >
-            {verifyMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirm Rejection"}
+            Confirm Rejection
           </Button>
         </div>
       </BottomSheet>
 
-      {/* ─── Document Preview Sheet ──────────────────── */}
       <BottomSheet
-        open={!!previewUrl}
-        onClose={() => { setPreviewUrl(null); setPreviewName(""); }}
+        open={Boolean(previewUrl)}
+        onClose={() => {
+          setPreviewUrl(null);
+          setPreviewName("");
+        }}
         title={previewName}
       >
         <div className="flex flex-col items-center gap-4">
@@ -344,7 +359,7 @@ export default function AdminVerificationPage() {
               />
             )
           ) : (
-            <div className="flex h-40 items-center justify-center text-sm text-white/40">
+            <div className="flex h-40 items-center justify-center text-sm text-white/55">
               Failed to load preview
             </div>
           )}

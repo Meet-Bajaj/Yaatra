@@ -14,15 +14,15 @@ export const OTP_LIMITS = { MAX_ATTEMPTS, LOCKOUT_SECONDS, RESEND_SECONDS };
 
 /**
  * Shared OTP verify/resend flow with attempt lockout and resend countdown.
- * Used by both the login page (inline OTP) and the standalone /otp page.
  */
 export function useOtpFlow({ phone }: { phone: string }) {
   const router = useRouter();
-  const { setAuth, setOnboardingComplete } = useAuthStore();
+  const { setAuth } = useAuthStore();
 
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [needsRegistration, setNeedsRegistration] = useState(false);
   const [attempts, setAttempts] = useState(0);
   const [locked, setLocked] = useState(false);
   const [lockoutTimer, setLockoutTimer] = useState(0);
@@ -50,19 +50,19 @@ export function useOtpFlow({ phone }: { phone: string }) {
     if (otp.length !== 6 || locked) return;
     setLoading(true);
     setError("");
+    setNeedsRegistration(false);
     try {
       const res = await api.post(API.auth.verify, { phone, code: otp });
       const { user, access_token, isNewUser } = res.data;
 
       if (isNewUser) {
-        // Backend auto-created a stub user — this phone is NOT registered.
-        setError("No account found for this number. Please register first.");
+        setNeedsRegistration(true);
+        setError("No account found for this phone number. Create an account to continue.");
         setOtp("");
         return;
       }
 
       setAuth(user, access_token);
-      setOnboardingComplete(true);
       router.push("/dashboard");
     } catch {
       const newAttempts = attempts + 1;
@@ -71,16 +71,16 @@ export function useOtpFlow({ phone }: { phone: string }) {
       if (newAttempts >= MAX_ATTEMPTS) {
         setLocked(true);
         setLockoutTimer(LOCKOUT_SECONDS);
-        setError(`Too many failed attempts. Try again in ${LOCKOUT_SECONDS / 60} minutes.`);
+        setError(`Too many incorrect attempts. Try again in ${LOCKOUT_SECONDS / 60} minutes.`);
       } else {
         const remaining = MAX_ATTEMPTS - newAttempts;
-        setError(`Invalid OTP. ${remaining} attempt${remaining !== 1 ? "s" : ""} remaining.`);
+        setError(`Incorrect code. ${remaining} attempt${remaining !== 1 ? "s" : ""} remaining.`);
       }
       setOtp("");
     } finally {
       setLoading(false);
     }
-  }, [otp, locked, phone, attempts, setAuth, setOnboardingComplete, router]);
+  }, [otp, locked, phone, attempts, setAuth, router]);
 
   const resend = useCallback(async () => {
     if (!canResend) return;
@@ -90,7 +90,7 @@ export function useOtpFlow({ phone }: { phone: string }) {
       await api.post(API.auth.resendOtp, { phone });
     } catch {
       setResendCountdown(0);
-      setError("Failed to resend OTP. Please try again.");
+      setError("Could not resend the code. Please try again.");
     }
   }, [canResend, phone]);
 
@@ -101,6 +101,7 @@ export function useOtpFlow({ phone }: { phone: string }) {
     setLockoutTimer(0);
     setResendCountdown(0);
     setError("");
+    setNeedsRegistration(false);
   }, []);
 
   return {
@@ -108,6 +109,7 @@ export function useOtpFlow({ phone }: { phone: string }) {
     setOtp,
     error,
     setError,
+    needsRegistration,
     loading,
     attempts,
     locked,

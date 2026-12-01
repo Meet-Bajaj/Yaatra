@@ -82,8 +82,8 @@ export function AddressAutocomplete({
 
   return (
     <div className={cn("relative", className)}>
-      <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 focus-within:border-white/30 focus-within:ring-1 focus-within:ring-white/20">
-        {icon || <MapPin className="h-4 w-4 shrink-0 text-white/30" />}
+      <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 focus-within:border-white/35 focus-within:bg-white/[0.06] focus-within:ring-2 focus-within:ring-white/15 transition-colors">
+        {icon || <MapPin className="h-4 w-4 shrink-0 text-white/45" />}
         <input
           ref={inputRef}
           type="text"
@@ -92,17 +92,18 @@ export function AddressAutocomplete({
           onFocus={() => predictions.length > 0 && setShowPredictions(true)}
           onBlur={() => setTimeout(() => setShowPredictions(false), 200)}
           placeholder={placeholder}
-          className="h-11 flex-1 bg-transparent text-sm text-white placeholder:text-white/30 focus:outline-none"
+          className="h-11 flex-1 bg-transparent text-sm text-white placeholder:text-white/50 focus:outline-none"
         />
         {value && (
           <button
             type="button"
+            aria-label="Clear address"
             onClick={() => {
               onChange("");
               setPredictions([]);
               setShowPredictions(false);
             }}
-            className="text-white/30 hover:text-white/60"
+            className="text-white/45 hover:text-white/75 transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
@@ -110,15 +111,15 @@ export function AddressAutocomplete({
       </div>
 
       {showPredictions && predictions.length > 0 && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-xl border border-white/10 bg-[#0a0a0a] shadow-xl">
+        <div className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-white/12 bg-[#0c0c0e] shadow-2xl">
           {predictions.map((result) => (
             <button
               key={result.place_id}
               type="button"
               onMouseDown={() => handleSelect(result)}
-              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-white/70 hover:bg-white/5 hover:text-white transition-colors first:rounded-t-xl last:rounded-b-xl"
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-white/75 hover:bg-white/[0.06] hover:text-white transition-colors first:rounded-t-xl last:rounded-b-xl"
             >
-              <MapPin className="h-4 w-4 shrink-0 text-white/30" />
+              <MapPin className="h-4 w-4 shrink-0 text-white/45" />
               <span className="truncate">{result.display_name}</span>
             </button>
           ))}

@@ -37,85 +37,87 @@ function ConfirmContent() {
       queryClient.invalidateQueries({ queryKey: ["schedules"] });
       queryClient.invalidateQueries({ queryKey: ["rides-upcoming"] });
       setConfirmed(true);
-      setTimeout(() => router.push("/schedules"), 1500);
+      setTimeout(() => router.push("/schedules"), 1200);
     },
   });
 
   if (confirmed) {
     return (
-      <div className="animate-fade-in flex flex-col items-center justify-center py-20">
-        <div className="mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-white">
-          <Check className="h-10 w-10 text-black" />
+      <div className="animate-fade-in flex flex-col items-center justify-center py-20 text-center">
+        <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-white">
+          <Check className="h-8 w-8 text-black" />
         </div>
-        <h2 className="mb-2 text-xl font-bold text-white">Commute Booked!</h2>
-        <p className="text-sm text-white/50">Your carpool seat is confirmed</p>
+        <h1 className="mb-1.5 text-xl font-semibold text-white">Commute booked</h1>
+        <p className="text-sm text-white/60">Redirecting to your schedules...</p>
       </div>
     );
   }
 
   return (
-    <div className="animate-fade-in space-y-6">
+    <div className="animate-fade-in space-y-5">
       <div className="flex items-center gap-3">
         <button
+          type="button"
+          aria-label="Back to matches"
           onClick={() => router.back()}
-          className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/5 text-white/60 hover:bg-white/10 transition-colors"
+          className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white/70 hover:bg-white/10 hover:text-white transition-colors"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
-        <h1 className="text-lg font-bold text-white">Confirm Booking</h1>
+        <h1 className="text-xl font-semibold text-white">Confirm Commute</h1>
       </div>
 
-      <div className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-5 space-y-3">
-        <div className="flex justify-between text-sm">
+      <div className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-5 space-y-3">
+        <div className="flex justify-between gap-4 text-sm">
           <span className="flex items-center gap-2 text-white/60">
             <User className="h-4 w-4" /> Driver
           </span>
-          <span className="text-white">{driverName}</span>
+          <span className="text-white font-medium">{driverName}</span>
         </div>
-        <div className="flex justify-between text-sm">
-          <span className="flex items-center gap-2 text-white/60">
+        <div className="flex justify-between gap-4 text-sm">
+          <span className="flex items-center gap-2 text-white/60 shrink-0">
             <MapPin className="h-4 w-4" /> Route
           </span>
-          <span className="max-w-[60%] text-right text-white">
-            {pickupAddress || "—"} to {dropAddress || "—"}
+          <span className="text-right text-white">
+            {pickupAddress || "—"} → {dropAddress || "—"}
           </span>
         </div>
-        <div className="flex justify-between text-sm">
+        <div className="flex justify-between gap-4 text-sm">
           <span className="flex items-center gap-2 text-white/60">
             <Calendar className="h-4 w-4" /> Schedule
           </span>
-          <span className="text-white">{when || "—"}</span>
+          <span className="text-white tabular-nums">{when || "—"}</span>
         </div>
-        <div className="flex justify-between text-sm">
+        <div className="flex justify-between gap-4 text-sm">
           <span className="text-white/60">Seats</span>
-          <span className="text-white">1</span>
+          <span className="text-white tabular-nums">1</span>
         </div>
-        <div className="border-t border-white/10 pt-3">
-          <div className="flex justify-between">
-            <span className="font-semibold text-white">Total per ride</span>
-            <span className="text-lg font-bold text-white">{formatINR(price)}</span>
-          </div>
+        <div className="border-t border-white/10 pt-3 flex justify-between items-baseline">
+          <span className="text-sm font-semibold text-white">Total per ride</span>
+          <span className="text-lg font-semibold text-white tabular-nums">{formatINR(price)}</span>
         </div>
       </div>
 
       {!instanceId && (
-        <div className="rounded-lg bg-red-500/10 px-4 py-3 text-sm text-red-400">
-          Missing ride details. Please go back and select a carpool again.
+        <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          Missing carpool details. Go back and select a match again.
         </div>
       )}
       {bookMutation.isError && (
-        <div className="rounded-lg bg-red-500/10 px-4 py-3 text-sm text-red-400">
-          Failed to book commute. The ride may be full — try another match.
+        <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          Could not book this seat. It may already be taken or your wallet balance is low.
         </div>
       )}
 
       <Button
+        type="button"
         onClick={() => bookMutation.mutate()}
         className="w-full"
         size="lg"
-        disabled={bookMutation.isPending || !instanceId}
+        loading={bookMutation.isPending}
+        disabled={!instanceId}
       >
-        {bookMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirm Commute"}
+        Confirm Commute
       </Button>
     </div>
   );

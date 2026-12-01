@@ -1,6 +1,7 @@
 "use client";
 
-import { Users, Car, Wallet, FileCheck } from "lucide-react";
+import Link from "next/link";
+import { Users, Car, Wallet, FileCheck, AlertTriangle } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { API } from "@/lib/endpoints";
@@ -32,41 +33,51 @@ export default function AdminDashboardPage() {
   });
 
   const statCards = [
-    { label: "Total Users", value: stats?.totalUsers ?? 0, icon: Users },
-    { label: "Active Users", value: stats?.activeUsers ?? 0, icon: Users },
+    { label: "Total users", value: stats?.totalUsers ?? 0, icon: Users },
+    { label: "Active users", value: stats?.activeUsers ?? 0, icon: Users },
     { label: "Revenue", value: formatINR(stats?.totalRevenue ?? 0), icon: Wallet },
-    { label: "Completed Rides", value: stats?.completedBookings ?? 0, icon: Car },
-    { label: "Pending Verifications", value: stats?.pendingDocVerifications ?? 0, icon: FileCheck },
-    { label: "Open Disputes", value: stats?.openDisputes ?? 0, icon: Users },
+    { label: "Completed rides", value: stats?.completedBookings ?? 0, icon: Car },
+    { label: "Pending docs", value: stats?.pendingDocVerifications ?? 0, icon: FileCheck, href: "/admin/verification" },
+    { label: "Open disputes", value: stats?.openDisputes ?? 0, icon: AlertTriangle, href: "/admin/disputes" },
   ];
 
   return (
-    <div className="animate-fade-in space-y-4 md:space-y-6">
-      <h1 className="text-xl font-bold text-white md:text-2xl">Admin Dashboard</h1>
+    <div className="animate-fade-in space-y-5">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Admin Overview</h1>
+        <p className="mt-0.5 text-sm text-white/60">Platform metrics and pending actions</p>
+      </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 tabular-nums">
         {statCards.map((stat) => {
           const Icon = stat.icon;
-          return (
-            <div key={stat.label} className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-3 sm:p-4">
-              <Icon className="mb-2 h-5 w-5 text-white/50" />
-              <p className="text-xl font-bold text-white sm:text-2xl">
+          const card = (
+            <div className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4 transition-colors hover:border-white/20">
+              <Icon className="mb-2.5 h-5 w-5 text-white/55" />
+              <p className="text-2xl font-semibold text-white">
                 {isLoading ? "—" : stat.value}
               </p>
-              <p className="text-xs text-white/50">{stat.label}</p>
+              <p className="mt-0.5 text-xs text-white/60">{stat.label}</p>
             </div>
+          );
+          return stat.href ? (
+            <Link key={stat.label} href={stat.href}>
+              {card}
+            </Link>
+          ) : (
+            <div key={stat.label}>{card}</div>
           );
         })}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:gap-3">
-        <div className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-3 sm:p-4">
-          <p className="text-xs text-white/50 mb-1">Drivers</p>
-          <p className="text-lg font-bold text-white sm:text-xl">{stats?.totalDrivers ?? 0}</p>
+      <div className="grid grid-cols-2 gap-3 tabular-nums">
+        <div className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4">
+          <p className="text-xs text-white/60 mb-1">Registered drivers</p>
+          <p className="text-xl font-semibold text-white">{isLoading ? "—" : (stats?.totalDrivers ?? 0)}</p>
         </div>
-        <div className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-3 sm:p-4">
-          <p className="text-xs text-white/50 mb-1">Riders</p>
-          <p className="text-lg font-bold text-white sm:text-xl">{stats?.totalRiders ?? 0}</p>
+        <div className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4">
+          <p className="text-xs text-white/60 mb-1">Registered riders</p>
+          <p className="text-xl font-semibold text-white">{isLoading ? "—" : (stats?.totalRiders ?? 0)}</p>
         </div>
       </div>
     </div>

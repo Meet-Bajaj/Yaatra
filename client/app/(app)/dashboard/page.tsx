@@ -2,20 +2,43 @@
 
 import Link from "next/link";
 import {
-  Car, Calendar, ArrowRight, Clock, MapPin, Wallet, Bell, Shield,
-  Wifi, WifiOff, TrendingUp, Users, Check, X,
+  Car,
+  Calendar,
+  ArrowRight,
+  Clock,
+  MapPin,
+  Wallet,
+  Bell,
+  ShieldCheck,
+  Wifi,
+  WifiOff,
+  TrendingUp,
+  Users,
+  Check,
+  X,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { API } from "@/lib/endpoints";
 import { cn, formatINR } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+
+interface UpcomingRide {
+  id: string;
+  pickupAddress?: string;
+  dropoffAddress?: string;
+  dropAddress?: string;
+  status: string;
+  scheduledFor?: string;
+  createdAt?: string;
+  fare?: number;
+}
 
 export default function DashboardPage() {
   const { user, updateUser } = useAuthStore();
   const queryClient = useQueryClient();
 
-  // ─── Profile Sync ───────────────────────────────────────
   useQuery({
     queryKey: ["profile"],
     queryFn: async () => {
@@ -35,7 +58,6 @@ export default function DashboardPage() {
   const isRider = user?.role === "RIDER" || user?.role === "BOTH";
   const isAdmin = user?.role === "ADMIN";
 
-  // ─── Driver Data ────────────────────────────────────────
   const { data: driverProfile } = useQuery({
     queryKey: ["driver-profile"],
     queryFn: async () => {
@@ -54,7 +76,11 @@ export default function DashboardPage() {
     queryFn: async () => {
       try {
         const res = await api.get(API.driver.earnings);
-        return res.data as { total: number; today: number; todayRides: number };
+        return res.data as {
+          totalEarnings: number;
+          todayEarnings: number;
+          todayTrips: number;
+        };
       } catch {
         return null;
       }
@@ -78,7 +104,7 @@ export default function DashboardPage() {
           }) => ({
             id: r.id,
             riderName: r.rider?.name || "Rider",
-            route: `${r.pickupAddress || "?"} → ${r.dropAddress || "?"}`,
+            route: `${r.pickupAddress || "Pickup"} → ${r.dropAddress || "Dropoff"}`,
             time: r.pickupTime ? new Date(r.pickupTime).toLocaleString() : "Now",
           })
         ) as Array<{ id: string; riderName: string; route: string; time: string }>;
@@ -103,6 +129,19 @@ export default function DashboardPage() {
     enabled: isDriver,
   });
 
+  const { data: upcomingRides = [] } = useQuery({
+    queryKey: ["rides-upcoming"],
+    queryFn: async () => {
+      try {
+        const res = await api.get(API.rides.upcoming);
+        return (Array.isArray(res.data) ? res.data : []) as UpcomingRide[];
+      } catch {
+        return [];
+      }
+    },
+    enabled: !isAdmin,
+  });
+
   const toggleOnlineMutation = useMutation({
     mutationFn: async (goOnline: boolean) => {
       if (!goOnline) {
@@ -111,7 +150,7 @@ export default function DashboardPage() {
 
       const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
         if (!navigator.geolocation) {
-          reject(new Error("Geolocation not supported"));
+          reject(new Error("Location services are unavailable in this browser."));
           return;
         }
         navigator.geolocation.getCurrentPosition(resolve, reject, {
@@ -136,158 +175,181 @@ export default function DashboardPage() {
   });
 
   const acceptMutation = useMutation({
-    mutationFn: (tripId: string) => api.post("/driver/accept", { tripId }),
+    mutationFn: (tripId: string) => api.post(API.driver.accept, { tripId }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["driver-requests"] }),
   });
 
   const rejectMutation = useMutation({
-    mutationFn: (tripId: string) => api.post("/driver/reject", { tripId }),
+    mutationFn: (tripId: string) => api.post(API.driver.reject, { tripId }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["driver-requests"] }),
   });
 
   const isOnline = driverProfile?.isOnline ?? false;
   const pendingRequests = requests.slice(0, 3);
+  const nextRide = upcomingRides[0];
 
   return (
-    <div className="animate-fade-in space-y-5 md:space-y-6">
-      {/* ─── Greeting ──────────────────────────────────── */}
-      <div>
-        <h1 className="text-xl font-bold text-white md:text-2xl">
-          Hello, {user?.name?.split(" ")[0] || "there"}
-        </h1>
-        <p className="text-sm text-white/60">
-          {isAdmin
-            ? "Manage the Yaatra platform"
-            : isDriver && isRider
-              ? "Ready to ride or drive?"
-              : isDriver
-                ? "Ready to hit the road?"
-                : "Where would you like to go today?"}
-        </p>
+    <div className="animate-fade-in space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-white">
+            Hello, {user?.name?.split(" ")[0] || "there"}
+          </h1>
+          <p className="mt-0.5 text-sm text-white/60">
+            {isAdmin
+              ? "Platform operations and review queue"
+              : isDriver && isRider
+                ? "Switch between riding and driving anytime"
+                : isDriver
+                  ? "Manage availability, offers, and earnings"
+                  : "Book an on-demand ride or join a daily carpool"}
+          </p>
+        </div>
+        <Link
+          href="/profile"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-white/75 hover:bg-white/[0.08] hover:text-white transition-colors"
+        >
+          <MapPin className="h-3.5 w-3.5 text-white/55" />
+          {user?.city || "Set city"}
+        </Link>
       </div>
 
-      {/* ─── Admin: Overview Links ─────────────────────── */}
+      {/* Admin Actions */}
       {isAdmin && (
-        <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Link
             href="/admin"
-            className="group relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-white/10 to-white/5 p-5 md:p-6 transition-all duration-300 hover:border-white/20 active:scale-[0.98]"
+            className="group rounded-2xl border border-white/10 bg-[#0a0a0c] p-5 transition-colors hover:border-white/25 hover:bg-white/[0.04]"
           >
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-white md:h-12 md:w-12">
-              <Shield className="h-5 w-5 md:h-6 md:w-6 text-black" />
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-white text-black">
+              <ShieldCheck className="h-5 w-5" />
             </div>
-            <h3 className="mb-1 text-base font-semibold text-white md:text-lg">Admin Dashboard</h3>
-            <p className="mb-3 text-xs text-white/60 md:mb-4 md:text-sm">Platform stats and overview</p>
-            <div className="flex items-center gap-1 text-sm font-medium text-white/70 group-hover:text-white transition-colors">
-              Open <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </div>
+            <h2 className="text-base font-semibold text-white">Admin Overview</h2>
+            <p className="mt-1 mb-4 text-sm text-white/60">Revenue, active users, and trip volume</p>
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-white/80 group-hover:text-white">
+              Open overview <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            </span>
           </Link>
 
           <Link
             href="/admin/users"
-            className="group relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-white/5 to-transparent p-5 md:p-6 transition-all duration-300 hover:border-white/10 active:scale-[0.98]"
+            className="group rounded-2xl border border-white/10 bg-[#0a0a0c] p-5 transition-colors hover:border-white/25 hover:bg-white/[0.04]"
           >
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 md:h-12 md:w-12">
-              <Users className="h-5 w-5 md:h-6 md:w-6 text-white" />
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white">
+              <Users className="h-5 w-5" />
             </div>
-            <h3 className="mb-1 text-base font-semibold text-white md:text-lg">Users</h3>
-            <p className="mb-3 text-xs text-white/60 md:mb-4 md:text-sm">Manage riders and drivers</p>
-            <div className="flex items-center gap-1 text-sm font-medium text-white/70 group-hover:text-white transition-colors">
-              Open <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </div>
+            <h2 className="text-base font-semibold text-white">Users</h2>
+            <p className="mt-1 mb-4 text-sm text-white/60">Search accounts and manage statuses</p>
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-white/80 group-hover:text-white">
+              Manage users <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            </span>
           </Link>
         </div>
       )}
 
-      {/* ─── Driver: Online Toggle + Earnings ──────────── */}
+      {/* Driver Status + Earnings */}
       {isDriver && (
-        <div className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-4">
-          <div className="flex items-center justify-between mb-3">
+        <section className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/[0.08]">
             <div className="flex items-center gap-3">
-              <div className={cn(
-                "flex h-10 w-10 items-center justify-center rounded-xl",
-                isOnline ? "bg-green-500/15" : "bg-white/5"
-              )}>
-                {isOnline ? (
-                  <Wifi className="h-5 w-5 text-green-400" />
-                ) : (
-                  <WifiOff className="h-5 w-5 text-white/50" />
+              <div
+                className={cn(
+                  "flex h-10 w-10 items-center justify-center rounded-xl",
+                  isOnline ? "bg-emerald-500/15 text-emerald-400" : "bg-white/[0.06] text-white/55"
                 )}
+              >
+                {isOnline ? <Wifi className="h-5 w-5" /> : <WifiOff className="h-5 w-5" />}
               </div>
               <div>
-                <p className="text-sm font-medium text-white">
-                  {isOnline ? "You're Online" : "You're Offline"}
+                <p className="text-sm font-semibold text-white">
+                  {isOnline ? "Online for rides" : "Currently offline"}
                 </p>
-                <p className="text-xs text-white/50">
-                  {isOnline ? "Receiving ride requests" : "Go online to start earning"}
+                <p className="text-xs text-white/60">
+                  {isOnline
+                    ? "Receiving on-demand ride requests nearby"
+                    : "Share your location to go online"}
                 </p>
               </div>
             </div>
-            {!isOnline && (
-              <p className="text-[10px] text-white/30 mt-1 mb-1.5">Location required</p>
-            )}
-            <button
+            <Button
+              type="button"
+              size="sm"
+              variant={isOnline ? "destructive" : "default"}
+              loading={toggleOnlineMutation.isPending}
               onClick={() => toggleOnlineMutation.mutate(!isOnline)}
-              disabled={toggleOnlineMutation.isPending}
-              className={cn(
-                "rounded-xl px-4 py-2 text-xs font-semibold transition-all touch-target",
-                isOnline
-                  ? "bg-red-500/15 text-red-400 hover:bg-red-500/25"
-                  : "bg-white text-black hover:bg-white/90"
-              )}
             >
-              {toggleOnlineMutation.isPending ? "..." : isOnline ? "Go Offline" : "Go Online"}
-            </button>
+              {isOnline ? "Go offline" : "Go online"}
+            </Button>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 border-t border-white/5 pt-3">
-            <div className="text-center">
-              <p className="text-lg font-bold text-white">{earnings?.todayRides ?? 0}</p>
-              <p className="text-[10px] text-white/50">Rides Today</p>
+          {toggleOnlineMutation.isError && (
+            <p role="alert" className="mt-3 text-xs text-red-400">
+              Location access is required to go online. Enable browser location and try again.
+            </p>
+          )}
+
+          <div className="mt-4 grid grid-cols-3 gap-4">
+            <div>
+              <p className="text-xs text-white/55">Rides today</p>
+              <p className="mt-0.5 text-lg font-semibold text-white tabular-nums">
+                {earnings?.todayTrips ?? 0}
+              </p>
             </div>
-            <div className="text-center">
-              <p className="text-lg font-bold text-white">{formatINR(earnings?.today ?? 0)}</p>
-              <p className="text-[10px] text-white/50">Earned Today</p>
+            <div>
+              <p className="text-xs text-white/55">Earned today</p>
+              <p className="mt-0.5 text-lg font-semibold text-white tabular-nums">
+                {formatINR(earnings?.todayEarnings ?? 0)}
+              </p>
             </div>
-            <div className="text-center">
-              <p className="text-lg font-bold text-white">{formatINR(earnings?.total ?? 0)}</p>
-              <p className="text-[10px] text-white/50">Total Earnings</p>
+            <div>
+              <p className="text-xs text-white/55">Total earnings</p>
+              <p className="mt-0.5 text-lg font-semibold text-white tabular-nums">
+                {formatINR(earnings?.totalEarnings ?? 0)}
+              </p>
             </div>
           </div>
-        </div>
+        </section>
       )}
 
-      {/* ─── Driver: Incoming Requests ──────────────────── */}
+      {/* Driver Incoming Requests */}
       {isDriver && pendingRequests.length > 0 && (
-        <div>
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-white">Incoming Requests</h3>
-            <Link href="/driver/requests" className="text-xs text-white/50 hover:text-white">
-              View all
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-white">Incoming requests</h2>
+            <Link href="/driver/requests" className="text-xs font-medium text-white/65 hover:text-white">
+              View all ({requests.length})
             </Link>
           </div>
           <div className="space-y-2">
-            {pendingRequests.map((req: { id: string; riderName: string; route: string; time: string }) => (
-              <div key={req.id} className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0a] p-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-sm font-bold text-white shrink-0">
-                  {req.riderName?.[0] || "?"}
+            {pendingRequests.map((req) => (
+              <div
+                key={req.id}
+                className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0c] p-3.5"
+              >
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-sm font-semibold text-white shrink-0">
+                  {req.riderName?.[0] || "R"}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-white truncate">{req.riderName}</p>
-                  <p className="text-xs text-white/50 truncate">{req.route}</p>
+                  <p className="text-xs text-white/60 truncate">{req.route}</p>
                 </div>
                 <div className="flex gap-1.5 shrink-0">
                   <button
+                    type="button"
+                    aria-label={`Decline ride from ${req.riderName}`}
                     onClick={() => rejectMutation.mutate(req.id)}
                     disabled={rejectMutation.isPending || acceptMutation.isPending}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/5 text-red-400/60 hover:bg-red-500/10 hover:text-red-400 transition-colors touch-target"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-red-300 hover:bg-red-500/15 transition-colors touch-target"
                   >
                     <X className="h-4 w-4" />
                   </button>
                   <button
+                    type="button"
+                    aria-label={`Accept ride from ${req.riderName}`}
                     onClick={() => acceptMutation.mutate(req.id)}
                     disabled={acceptMutation.isPending || rejectMutation.isPending}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20 transition-colors touch-target"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-black hover:bg-white/90 transition-colors touch-target"
                   >
                     <Check className="h-4 w-4" />
                   </button>
@@ -295,146 +357,142 @@ export default function DashboardPage() {
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* ─── Rider: Quick Actions ───────────────────────── */}
+      {/* Rider Quick Actions */}
       {isRider && (
-        <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Link
             href="/ride-now"
-            className={cn(
-              "group relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-white/10 to-white/5 p-5 md:p-6",
-              "transition-all duration-300 hover:border-white/20 hover:from-white/15 hover:to-white/8",
-              "active:scale-[0.98] active:transition-transform active:duration-100"
-            )}
+            className="group rounded-2xl border border-white/15 bg-[#0e0e11] p-5 transition-colors hover:border-white/30 hover:bg-[#141418]"
           >
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-white md:mb-4 md:h-12 md:w-12">
-              <Car className="h-5 w-5 md:h-6 md:w-6 text-black" />
+            <div className="mb-3.5 flex h-10 w-10 items-center justify-center rounded-xl bg-white text-black">
+              <Car className="h-5 w-5" />
             </div>
-            <h3 className="mb-1 text-base font-semibold text-white md:text-lg">Ride Now</h3>
-            <p className="mb-3 text-xs text-white/60 md:mb-4 md:text-sm">Find and book an on-demand ride</p>
-            <div className="flex items-center gap-1 text-sm font-medium text-white/70 group-hover:text-white transition-colors">
-              Get started <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </div>
+            <h2 className="text-base font-semibold text-white">Ride Now</h2>
+            <p className="mt-1 mb-4 text-sm text-white/60">
+              Book an on-demand ride to your destination
+            </p>
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-white">
+              Search rides <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            </span>
           </Link>
 
           <Link
             href="/plan-commute"
-            className={cn(
-              "group relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-white/5 to-transparent p-5 md:p-6",
-              "transition-all duration-300 hover:border-white/20 hover:from-white/10 hover:to-white/5",
-              "active:scale-[0.98] active:transition-transform active:duration-100"
-            )}
+            className="group rounded-2xl border border-white/10 bg-[#0a0a0c] p-5 transition-colors hover:border-white/25 hover:bg-[#111114]"
           >
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 md:mb-4 md:h-12 md:w-12">
-              <Calendar className="h-5 w-5 md:h-6 md:w-6 text-white" />
+            <div className="mb-3.5 flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white">
+              <Calendar className="h-5 w-5" />
             </div>
-            <h3 className="mb-1 text-base font-semibold text-white md:text-lg">Plan Commute</h3>
-            <p className="mb-3 text-xs text-white/60 md:mb-4 md:text-sm">Set up a recurring carpool schedule</p>
-            <div className="flex items-center gap-1 text-sm font-medium text-white/70 group-hover:text-white transition-colors">
-              Get started <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </div>
-          </Link>
-        </div>
-      )}
-
-      {/* ─── Upcoming Ride (shared) ─────────────────────── */}
-      {!isAdmin && (
-      <div className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10">
-            <Clock className="h-5 w-5 text-white/60" />
-          </div>
-          <div className="flex-1">
-            <p className="text-sm font-medium text-white">No upcoming rides</p>
-            <p className="text-xs text-white/50">
-              {isDriver ? "Your next trip will appear here" : "Your next ride will appear here"}
+            <h2 className="text-base font-semibold text-white">Plan Commute</h2>
+            <p className="mt-1 mb-4 text-sm text-white/60">
+              Match with recurring daily carpool routes
             </p>
-          </div>
-        </div>
-      </div>
-      )}
-
-      {/* ─── Admin: Quick Links ─────────────────────────── */}
-      {isAdmin && (
-        <div className="grid gap-2 grid-cols-2 sm:gap-3 sm:grid-cols-4">
-          <Link
-            href="/admin/verification"
-            className="flex flex-col items-center gap-2 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 transition-colors hover:bg-white/5 active:bg-white/10 sm:p-4 touch-target"
-          >
-            <Shield className="h-5 w-5 text-white/60" />
-            <span className="text-xs font-medium text-white/60">Verification</span>
-          </Link>
-          <Link
-            href="/admin/disputes"
-            className="flex flex-col items-center gap-2 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 transition-colors hover:bg-white/5 active:bg-white/10 sm:p-4 touch-target"
-          >
-            <Bell className="h-5 w-5 text-white/60" />
-            <span className="text-xs font-medium text-white/60">Disputes</span>
-          </Link>
-          <Link
-            href="/wallet"
-            className="flex flex-col items-center gap-2 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 transition-colors hover:bg-white/5 active:bg-white/10 sm:p-4 touch-target"
-          >
-            <Wallet className="h-5 w-5 text-white/60" />
-            <span className="text-xs font-medium text-white/60">Wallet</span>
-          </Link>
-          <Link
-            href="/notifications"
-            className="flex flex-col items-center gap-2 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 transition-colors hover:bg-white/5 active:bg-white/10 sm:p-4 touch-target"
-          >
-            <Bell className="h-5 w-5 text-white/60" />
-            <span className="text-xs font-medium text-white/60">Alerts</span>
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-white/80 group-hover:text-white">
+              Find a carpool <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            </span>
           </Link>
         </div>
       )}
 
-      {/* ─── Quick Links (shared) ───────────────────────── */}
+      {/* Next Upcoming Ride */}
       {!isAdmin && (
-      <div className={cn("grid gap-2 sm:gap-3", isDriver ? "grid-cols-4" : "grid-cols-3")}>
-        <Link
-          href="/wallet"
-          className="flex flex-col items-center gap-2 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 transition-colors hover:bg-white/5 active:bg-white/10 sm:p-4 touch-target"
-        >
-          <Wallet className="h-5 w-5 text-white/60" />
-          <span className="text-xs font-medium text-white/60">Wallet</span>
-        </Link>
-        <Link
-          href="/notifications"
-          className="flex flex-col items-center gap-2 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 transition-colors hover:bg-white/5 active:bg-white/10 sm:p-4 touch-target"
-        >
-          <Bell className="h-5 w-5 text-white/60" />
-          <span className="text-xs font-medium text-white/60">Alerts</span>
-        </Link>
-        <Link
-          href="/safety"
-          className="flex flex-col items-center gap-2 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 transition-colors hover:bg-white/5 active:bg-white/10 sm:p-4 touch-target"
-        >
-          <Shield className="h-5 w-5 text-white/60" />
-          <span className="text-xs font-medium text-white/60">Safety</span>
-        </Link>
-        {isDriver && (
-          <Link
-            href="/driver/earnings"
-            className="flex flex-col items-center gap-2 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 transition-colors hover:bg-white/5 active:bg-white/10 sm:p-4 touch-target"
-          >
-            <TrendingUp className="h-5 w-5 text-white/60" />
-            <span className="text-xs font-medium text-white/60">Earnings</span>
-          </Link>
+        <section className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4">
+          {nextRide ? (
+            <Link
+              href={
+                ["SEARCHING", "DRIVER_ASSIGNED", "ARRIVING", "IN_PROGRESS"].includes(nextRide.status)
+                  ? "/active-trip"
+                  : `/rides/${nextRide.id}`
+              }
+              className="flex items-center gap-3.5 group"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white shrink-0">
+                <Clock className="h-5 w-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-semibold text-white truncate">
+                    {nextRide.pickupAddress || "Pickup"} → {nextRide.dropoffAddress || nextRide.dropAddress || "Dropoff"}
+                  </p>
+                </div>
+                <p className="text-xs text-white/60 mt-0.5">
+                  {nextRide.status.replace("_", " ")}
+                  {nextRide.scheduledFor ? ` · ${new Date(nextRide.scheduledFor).toLocaleString()}` : ""}
+                </p>
+              </div>
+              <ArrowRight className="h-4 w-4 text-white/50 group-hover:text-white transition-colors shrink-0" />
+            </Link>
+          ) : (
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.06] text-white/55 shrink-0">
+                  <Clock className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-white">No upcoming rides</p>
+                  <p className="text-xs text-white/60">
+                    {isDriver && !isRider
+                      ? "Offer a seat or go online to accept trips"
+                      : "Your confirmed rides will appear here"}
+                  </p>
+                </div>
+              </div>
+              <Link
+                href={isDriver && !isRider ? "/driver/offer-seat" : "/rides"}
+                className="text-xs font-medium text-white/75 hover:text-white whitespace-nowrap"
+              >
+                {isDriver && !isRider ? "Offer a seat" : "View rides"}
+              </Link>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Shortcuts */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        {isAdmin ? (
+          <>
+            <QuickTile href="/admin/verification" icon={ShieldCheck} label="Verification" />
+            <QuickTile href="/admin/disputes" icon={Bell} label="Disputes" />
+            <QuickTile href="/wallet" icon={Wallet} label="Wallet" />
+            <QuickTile href="/notifications" icon={Bell} label="Notifications" />
+          </>
+        ) : (
+          <>
+            <QuickTile href="/wallet" icon={Wallet} label="Wallet" />
+            <QuickTile href="/notifications" icon={Bell} label="Notifications" />
+            <QuickTile href="/safety" icon={ShieldCheck} label="Safety" />
+            <QuickTile
+              href={isDriver ? "/driver/earnings" : "/schedules"}
+              icon={isDriver ? TrendingUp : Calendar}
+              label={isDriver ? "Earnings" : "Schedules"}
+            />
+          </>
         )}
       </div>
-      )}
-
-      {/* ─── City (shared) ──────────────────────────────── */}
-      <div className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-4">
-        <div className="flex items-center gap-3">
-          <MapPin className="h-4 w-4 text-white/50" />
-          <p className="text-sm text-white/60">
-            {user?.city || "Set your city for better results"}
-          </p>
-        </div>
-      </div>
     </div>
+  );
+}
+
+function QuickTile({
+  href,
+  icon: Icon,
+  label,
+}: {
+  href: string;
+  icon: typeof Wallet;
+  label: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0c] px-4 py-3.5 text-sm font-medium text-white/80 transition-colors hover:border-white/20 hover:bg-white/[0.04] hover:text-white touch-target"
+    >
+      <Icon className="h-4 w-4 text-white/55 shrink-0" />
+      <span>{label}</span>
+    </Link>
   );
 }

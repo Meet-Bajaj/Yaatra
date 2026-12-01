@@ -45,7 +45,7 @@ function MatchesContent() {
 
   const pickupLat = searchParams.get("pickupLat");
   const dropLat = searchParams.get("dropLat");
-  const hasRoute = !!pickupLat && !!dropLat;
+  const hasRoute = Boolean(pickupLat && dropLat);
   const routeLine =
     hasRoute && searchParams.get("pickupAddress") && searchParams.get("dropAddress")
       ? `${searchParams.get("pickupAddress")} → ${searchParams.get("dropAddress")}`
@@ -86,74 +86,76 @@ function MatchesContent() {
   };
 
   return (
-    <div className="animate-fade-in space-y-4">
+    <div className="animate-fade-in space-y-5">
       <div className="flex items-center gap-3">
         <button
+          type="button"
+          aria-label="Back to Plan Commute"
           onClick={() => router.back()}
-          className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/5 text-white/60 hover:bg-white/10 transition-colors"
+          className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white/70 hover:bg-white/10 hover:text-white transition-colors shrink-0"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
-        <div>
-          <h1 className="text-lg font-bold text-white">Matched Carpools</h1>
-          {routeLine && <p className="text-xs text-white/40">{routeLine}</p>}
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold text-white">Matched Carpools</h1>
+          {routeLine && <p className="text-xs text-white/60 truncate">{routeLine}</p>}
         </div>
       </div>
 
       {!hasRoute ? (
         <EmptyState
-          title="No search route"
+          title="No commute route set"
           description="Set your home and work addresses to find matching carpools."
           action={
-            <Button size="sm" onClick={() => router.push("/plan-commute")}>
-              Plan Commute
+            <Button type="button" size="sm" onClick={() => router.push("/plan-commute")}>
+              Plan commute
             </Button>
           }
         />
       ) : isLoading ? (
         <div className="space-y-3">
           {[1, 2].map((i) => (
-            <div key={i} className="h-36 animate-pulse rounded-2xl bg-white/5" />
+            <div key={i} className="h-36 animate-shimmer rounded-2xl" />
           ))}
         </div>
       ) : matches.length > 0 ? (
         <div className="space-y-3">
           {matches.map((match) => (
-            <div key={match.instanceId} className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-4">
-              <div className="mb-3 flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-sm font-bold text-white">
-                    {match.driverName?.[0] || "?"}
+            <div key={match.instanceId} className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-4">
+              <div className="mb-3 flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-sm font-semibold text-white shrink-0">
+                    {match.driverName?.[0] || "D"}
                   </div>
-                  <div>
-                    <p className="text-sm font-medium text-white">{match.driverName}</p>
-                    <div className="flex items-center gap-1">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-white truncate">{match.driverName}</p>
+                    <div className="mt-0.5 flex items-center gap-1">
                       <Star className="h-3 w-3 fill-white text-white" />
-                      <span className="text-xs text-white/50">{match.rating}</span>
+                      <span className="text-xs text-white/60 tabular-nums">{match.rating}</span>
                     </div>
                   </div>
                 </div>
-                {match.womenOnly && <Badge variant="women">Women Only</Badge>}
+                {match.womenOnly && <Badge variant="women">Women only</Badge>}
               </div>
 
-              <p className="mb-2 text-xs text-white/50">{match.route}</p>
+              <p className="mb-2.5 text-xs text-white/60">{match.route}</p>
 
-              <div className="mb-4 flex items-center gap-4 text-xs text-white/50">
+              <div className="mb-4 flex flex-wrap items-center gap-4 text-xs text-white/60 tabular-nums">
                 <span className="flex items-center gap-1">
-                  <Clock className="h-3 w-3" /> {match.time}
+                  <Clock className="h-3.5 w-3.5" /> {match.time}
                 </span>
                 <span className="flex items-center gap-1">
-                  <Users className="h-3 w-3" /> {match.seatsLeft} seats
+                  <Users className="h-3.5 w-3.5" /> {match.seatsLeft} seat{match.seatsLeft === 1 ? "" : "s"} left
                 </span>
               </div>
 
-              <div className="flex items-center justify-between">
-                <p className="text-lg font-bold text-white">
+              <div className="flex items-center justify-between pt-3 border-t border-white/[0.07]">
+                <p className="text-lg font-semibold text-white tabular-nums">
                   {formatINR(match.pricePerSeat)}
-                  <span className="text-xs font-normal text-white/40">/seat</span>
+                  <span className="text-xs font-normal text-white/55"> / seat</span>
                 </p>
-                <Button size="sm" onClick={() => handleSelect(match)}>
-                  Select
+                <Button type="button" size="sm" onClick={() => handleSelect(match)}>
+                  Select carpool
                 </Button>
               </div>
             </div>
@@ -161,8 +163,13 @@ function MatchesContent() {
         </div>
       ) : (
         <EmptyState
-          title="No matches found"
-          description="No carpools match your route and schedule yet. Try a different day or time."
+          title="No matching carpools yet"
+          description="No drivers match this route and departure time. Try adjusting your departure window."
+          action={
+            <Button type="button" size="sm" variant="outline" onClick={() => router.push("/plan-commute")}>
+              Edit schedule
+            </Button>
+          }
         />
       )}
     </div>

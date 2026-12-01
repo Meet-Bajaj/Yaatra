@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { API } from "@/lib/endpoints";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
-import { formatINR } from "@/lib/utils";
+import { cn, formatINR } from "@/lib/utils";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 
 interface Dispute {
@@ -58,111 +58,129 @@ export default function AdminDisputesPage() {
 
   const getDriverName = (dispute: Dispute) =>
     dispute.instance?.ride?.driver?.user?.name || "—";
-  const getRiderName = (dispute: Dispute) =>
-    dispute.rider?.name || "—";
+  const getRiderName = (dispute: Dispute) => dispute.rider?.name || "—";
 
   const resolutions = [
-    { value: "REFUND_RIDER", label: "Refund Rider", desc: "Full refund to rider" },
-    { value: "PAY_DRIVER", label: "Pay Driver", desc: "Release payment to driver" },
-    { value: "SPLIT", label: "Split", desc: "Split fare between both" },
-    { value: "DISMISS", label: "Dismiss", desc: "Dismiss this dispute" },
+    { value: "REFUND_RIDER", label: "Refund Rider", desc: "Return the full fare to the rider's wallet" },
+    { value: "PAY_DRIVER", label: "Pay Driver", desc: "Release the payment to the driver" },
+    { value: "SPLIT", label: "Split Fare", desc: "Divide the disputed fare evenly" },
+    { value: "DISMISS", label: "Dismiss Dispute", desc: "Close without changing payment state" },
   ];
 
   return (
-    <div className="animate-fade-in space-y-4 md:space-y-6">
-      <h1 className="text-xl font-bold text-white md:text-2xl">Disputes</h1>
+    <div className="animate-fade-in space-y-5">
+      <h1 className="text-2xl font-semibold tracking-tight text-white">Disputes</h1>
 
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2].map((i) => (
-            <div key={i} className="h-32 animate-pulse rounded-2xl bg-white/5" />
+            <div key={i} className="h-32 animate-shimmer rounded-2xl" />
           ))}
         </div>
       ) : disputes.length > 0 ? (
-        <div className="space-y-2 sm:space-y-3">
+        <div className="space-y-2.5">
           {disputes.map((dispute) => (
             <button
               key={dispute.id}
-              onClick={() => { setSelectedDispute(dispute); setResolution(""); }}
-              className="w-full rounded-2xl border border-white/10 bg-[#0a0a0a] p-3 text-left hover:bg-white/5 active:bg-white/10 transition-colors touch-target sm:p-4"
+              type="button"
+              onClick={() => {
+                setSelectedDispute(dispute);
+                setResolution("");
+              }}
+              className="w-full rounded-2xl border border-white/10 bg-[#0a0a0c] p-4 text-left hover:border-white/25 hover:bg-white/[0.03] transition-colors cursor-pointer touch-target"
             >
-              <div className="mb-3 flex items-start justify-between">
+              <div className="mb-3 flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-500/10 shrink-0">
-                    <AlertTriangle className="h-5 w-5 text-red-400" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-500/15 text-red-400 shrink-0">
+                    <AlertTriangle className="h-5 w-5" />
                   </div>
                   <div>
-                    <p className="text-sm font-medium text-white">
+                    <p className="text-sm font-semibold text-white">
                       {dispute.paymentStatus === "FAILED" ? "Payment Failed" : "Payment Pending"}
                     </p>
-                    <p className="text-xs text-white/50">
+                    <p className="text-xs text-white/55 tabular-nums">
                       {dispute.createdAt ? new Date(dispute.createdAt).toLocaleDateString() : ""}
                     </p>
                   </div>
                 </div>
-                <Badge variant="warning">
-                  {dispute.paymentStatus || "OPEN"}
-                </Badge>
+                <Badge variant="warning">{dispute.paymentStatus || "OPEN"}</Badge>
               </div>
 
-              <div className="space-y-1 text-xs text-white/50">
-                <p>Rider: {getRiderName(dispute)}</p>
-                <p>Driver: {getDriverName(dispute)}</p>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-white/60 tabular-nums">
+                <span>Rider: {getRiderName(dispute)}</span>
+                <span>Driver: {getDriverName(dispute)}</span>
                 {dispute.fareEstimate != null && (
-                  <p>Amount: {formatINR(dispute.fareEstimate)}</p>
+                  <span className="font-medium text-white">Amount: {formatINR(dispute.fareEstimate)}</span>
                 )}
               </div>
             </button>
           ))}
         </div>
       ) : (
-        <EmptyState title="No open disputes" />
+        <EmptyState
+          title="No open disputes"
+          description="Payment and trip disputes requiring admin review appear here."
+        />
       )}
 
       <BottomSheet
-        open={!!selectedDispute}
-        onClose={() => { setSelectedDispute(null); setResolution(""); }}
-        title="Resolve Dispute"
+        open={Boolean(selectedDispute)}
+        onClose={() => {
+          setSelectedDispute(null);
+          setResolution("");
+        }}
+        title="Resolve dispute"
       >
         {selectedDispute && (
           <div className="space-y-4">
-            <div className="space-y-1 rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-white/50">
-              <p>Rider: <span className="text-white">{getRiderName(selectedDispute)}</span></p>
-              <p>Driver: <span className="text-white">{getDriverName(selectedDispute)}</span></p>
+            <div className="space-y-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-3.5 text-xs text-white/60 tabular-nums">
+              <p>
+                Rider: <span className="font-medium text-white">{getRiderName(selectedDispute)}</span>
+              </p>
+              <p>
+                Driver: <span className="font-medium text-white">{getDriverName(selectedDispute)}</span>
+              </p>
               {selectedDispute.fareEstimate != null && (
-                <p>Amount: <span className="text-white">{formatINR(selectedDispute.fareEstimate)}</span></p>
+                <p>
+                  Amount:{" "}
+                  <span className="font-medium text-white">{formatINR(selectedDispute.fareEstimate)}</span>
+                </p>
               )}
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2" role="radiogroup" aria-label="Dispute resolution">
               {resolutions.map((r) => (
                 <button
                   key={r.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={resolution === r.value}
                   onClick={() => setResolution(r.value)}
-                  className={`w-full rounded-xl border p-3.5 text-left transition-all touch-target ${
+                  className={cn(
+                    "w-full rounded-xl border p-3.5 text-left transition-colors cursor-pointer touch-target",
                     resolution === r.value
-                      ? "border-white bg-white/10"
-                      : "border-white/10 bg-white/5 hover:border-white/20"
-                  }`}
+                      ? "border-white bg-white/[0.08]"
+                      : "border-white/10 bg-white/[0.03] hover:border-white/25"
+                  )}
                 >
-                  <p className={`text-sm font-medium ${resolution === r.value ? "text-white" : "text-white/70"}`}>
-                    {r.label}
-                  </p>
-                  <p className="text-xs text-white/50">{r.desc}</p>
+                  <p className="text-sm font-medium text-white">{r.label}</p>
+                  <p className="mt-0.5 text-xs text-white/55">{r.desc}</p>
                 </button>
               ))}
             </div>
 
             <Button
+              type="button"
               className="w-full"
               size="lg"
+              loading={resolveMutation.isPending}
               onClick={() => {
                 if (!resolution) return;
                 resolveMutation.mutate({ id: selectedDispute.id, resolution });
               }}
-              disabled={!resolution || resolveMutation.isPending}
+              disabled={!resolution}
             >
-              {resolveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirm Resolution"}
+              Confirm Resolution
             </Button>
           </div>
         )}

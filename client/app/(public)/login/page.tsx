@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight, Loader2, RotateCcw, Lock, MessageSquare, KeyRound } from "lucide-react";
+import { ArrowRight, RotateCcw, Lock, MessageSquare, KeyRound } from "lucide-react";
 import { loginSchema } from "@/lib/validators";
 import api from "@/lib/api";
 import { API } from "@/lib/endpoints";
@@ -20,7 +20,7 @@ type LoginMode = "otp" | "password";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { setAuth, setOnboardingComplete } = useAuthStore();
+  const { setAuth } = useAuthStore();
   const [mode, setMode] = useState<LoginMode>("otp");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -28,8 +28,10 @@ export default function LoginPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [phone, setPhone] = useState("");
 
+  const formatPhone = (p: string) => (p.startsWith("+") ? p : `+91${p}`);
+
   const otpFlow = useOtpFlow({
-    phone: phone ? (phone.startsWith("+") ? phone : `+91${phone}`) : "",
+    phone: phone ? formatPhone(phone) : "",
   });
 
   const {
@@ -40,11 +42,9 @@ export default function LoginPage() {
     resolver: zodResolver(loginSchema.pick({ password: true })),
   });
 
-  const formatPhone = (p: string) => (p.startsWith("+") ? p : `+91${p}`);
-
   const handleSendOtp = async () => {
-    if (!phone || phone.length < 10) {
-      setError("Please enter a valid phone number.");
+    if (phone.length !== 10) {
+      setError("Enter a 10-digit mobile number.");
       return;
     }
     setLoading(true);
@@ -56,7 +56,7 @@ export default function LoginPage() {
     } catch (err: unknown) {
       const message =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to send OTP. Please try again.";
+        "Could not send the verification code. Please try again.";
       setError(message);
     } finally {
       setLoading(false);
@@ -64,18 +64,24 @@ export default function LoginPage() {
   };
 
   const onSubmitPassword = async (data: { password: string }) => {
+    if (phone.length !== 10) {
+      setError("Enter a 10-digit mobile number.");
+      return;
+    }
     setLoading(true);
     setError("");
     try {
-      const res = await api.post(API.auth.login, { phone: formatPhone(phone), password: data.password });
+      const res = await api.post(API.auth.login, {
+        phone: formatPhone(phone),
+        password: data.password,
+      });
       const { user, access_token } = res.data;
       setAuth(user, access_token);
-      setOnboardingComplete(true);
       router.push("/dashboard");
     } catch (err: unknown) {
       const message =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Login failed. Please check your credentials.";
+        "Incorrect phone number or password.";
       setError(message);
     } finally {
       setLoading(false);
@@ -93,57 +99,77 @@ export default function LoginPage() {
   const displayError = error || otpFlow.error;
 
   return (
-    <div className="animate-fade-in mx-auto w-full max-w-md px-4 py-8 md:px-8 md:py-12">
-      <div className="mb-8 text-center md:text-left">
-        <h1 className="mb-2 text-2xl font-bold text-white md:text-3xl">Welcome back</h1>
-        <p className="text-sm text-white/60">Sign in to your Yaatra account</p>
-      </div>
+    <div className="animate-fade-in">
+      <div className="rounded-2xl border border-white/10 bg-[#0a0a0c] p-6 md:p-7">
+        <div className="mb-6">
+          <h1 className="text-xl font-semibold text-white">Sign in</h1>
+          <p className="mt-1 text-sm text-white/60">Use your phone number to continue</p>
+        </div>
 
-      <div className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-5 md:p-8">
         {displayError && (
-          <div className="mb-4 rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-400">
-            {displayError}
+          <div
+            role="alert"
+            className="mb-5 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+          >
+            <p>{displayError}</p>
+            {otpFlow.needsRegistration && (
+              <Link
+                href={`/register?phone=${encodeURIComponent(phone)}`}
+                className="mt-2 inline-block font-medium text-white underline underline-offset-4"
+              >
+                Create an account
+              </Link>
+            )}
           </div>
         )}
 
         <div className="mb-5">
-          <label className="mb-1.5 block text-sm font-medium text-white/70">Phone Number</label>
-          <div className="flex">
-            <span className="flex h-12 items-center rounded-l-xl border border-r-0 border-white/10 bg-white/5 px-3 text-sm text-white/60 md:h-11">
-              +91
-            </span>
-            <input
-              type="tel"
-              inputMode="numeric"
-              placeholder="98765 43210"
-              maxLength={10}
-              value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
-              className="flex h-12 flex-1 rounded-r-xl border border-white/10 bg-white/5 px-4 py-2.5 text-sm text-white placeholder:text-white/40 focus:border-white/30 focus:outline-none focus:ring-1 focus:ring-white/20 md:h-11 touch-target"
-            />
-          </div>
+          <Input
+            label="Phone number"
+            type="tel"
+            inputMode="numeric"
+            autoComplete="tel-national"
+            prefix="+91"
+            placeholder="98765 43210"
+            maxLength={10}
+            value={phone}
+            onChange={(e) => {
+              setPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
+              if (error) setError("");
+            }}
+          />
         </div>
 
-        <div className="mb-6 flex rounded-xl border border-white/10 bg-white/5 p-1">
+        <div
+          className="mb-5 flex rounded-xl border border-white/10 bg-white/[0.03] p-1"
+          role="tablist"
+          aria-label="Sign-in method"
+        >
           <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "otp"}
             onClick={() => switchMode("otp")}
             className={cn(
-              "flex flex-1 items-center justify-center gap-2 rounded-lg py-3 text-sm font-medium transition-all touch-target md:py-2.5",
+              "flex flex-1 items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium transition-colors cursor-pointer",
               mode === "otp"
                 ? "bg-white text-black"
-                : "text-white/50 hover:text-white/70"
+                : "text-white/60 hover:text-white"
             )}
           >
             <MessageSquare className="h-4 w-4" />
             OTP
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "password"}
             onClick={() => switchMode("password")}
             className={cn(
-              "flex flex-1 items-center justify-center gap-2 rounded-lg py-3 text-sm font-medium transition-all touch-target md:py-2.5",
+              "flex flex-1 items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium transition-colors cursor-pointer",
               mode === "password"
                 ? "bg-white text-black"
-                : "text-white/50 hover:text-white/70"
+                : "text-white/60 hover:text-white"
             )}
           >
             <KeyRound className="h-4 w-4" />
@@ -155,66 +181,86 @@ export default function LoginPage() {
           <div className="space-y-4">
             {!otpSent ? (
               <Button
+                type="button"
                 onClick={handleSendOtp}
                 className="w-full"
                 size="lg"
-                disabled={loading || !phone || phone.length < 10}
+                loading={loading}
+                disabled={phone.length !== 10}
               >
-                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send OTP"}
+                Send verification code
               </Button>
             ) : (
               <>
-                <p className="text-center text-sm text-white/60">
-                  Enter the 6-digit code sent to <span className="text-white">+91 {phone}</span>
-                </p>
+                <div className="flex items-center justify-between text-xs text-white/60">
+                  <span>
+                    Code sent to <span className="font-medium text-white tabular-nums">+91 {phone}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtpSent(false);
+                      otpFlow.reset();
+                    }}
+                    className="text-white/75 underline underline-offset-4 hover:text-white"
+                  >
+                    Change
+                  </button>
+                </div>
 
                 {otpFlow.locked ? (
                   <div className="flex flex-col items-center gap-3 rounded-xl border border-red-500/20 bg-red-500/5 p-5">
-                    <Lock className="h-8 w-8 text-red-400" />
+                    <Lock className="h-7 w-7 text-red-400" />
                     <div className="text-center">
-                      <p className="text-sm font-medium text-red-400">Account temporarily locked</p>
-                      <p className="mt-1 text-xs text-white/50">
+                      <p className="text-sm font-medium text-red-300">Too many attempts</p>
+                      <p className="mt-1 text-xs text-white/60 tabular-nums">
                         Try again in {Math.floor(otpFlow.lockoutTimer / 60)}:
                         {String(otpFlow.lockoutTimer % 60).padStart(2, "0")}
                       </p>
                     </div>
                   </div>
                 ) : (
-                  <div className="flex justify-center">
-                    <OTPInput value={otpFlow.otp} onChange={otpFlow.setOtp} />
+                  <div className="flex justify-center py-1">
+                    <OTPInput
+                      value={otpFlow.otp}
+                      onChange={otpFlow.setOtp}
+                      disabled={otpFlow.loading}
+                    />
                   </div>
                 )}
 
                 <Button
+                  type="button"
                   onClick={otpFlow.verify}
                   className="w-full"
                   size="lg"
-                  disabled={otpFlow.otp.length !== 6 || otpFlow.loading || otpFlow.locked}
+                  loading={otpFlow.loading}
+                  disabled={otpFlow.otp.length !== 6 || otpFlow.locked}
                 >
-                  {otpFlow.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Verify"}
+                  Verify &amp; Sign In
                 </Button>
 
                 <div className="text-center">
                   {otpFlow.canResend ? (
                     <button
+                      type="button"
                       onClick={otpFlow.resend}
-                      className="flex items-center gap-1.5 mx-auto text-sm font-medium text-white hover:underline touch-target"
+                      className="mx-auto inline-flex items-center gap-1.5 text-sm font-medium text-white/80 hover:text-white hover:underline underline-offset-4 touch-target"
                     >
-                      <RotateCcw className="h-3 w-3" />
-                      Resend OTP
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Resend code
                     </button>
                   ) : (
-                    <p className="text-sm text-white/50">
-                      Resend OTP in{" "}
-                      <span className="font-medium text-white">{otpFlow.resendCountdown}s</span>
+                    <p className="text-xs text-white/55 tabular-nums">
+                      Resend code in <span className="font-medium text-white">{otpFlow.resendCountdown}s</span>
                     </p>
                   )}
                 </div>
 
                 {otpFlow.attempts > 0 && !otpFlow.locked && (
-                  <p className="text-center text-[10px] text-white/40">
+                  <p className="text-center text-xs text-white/55">
                     {OTP_LIMITS.MAX_ATTEMPTS - otpFlow.attempts} attempt
-                    {OTP_LIMITS.MAX_ATTEMPTS - otpFlow.attempts !== 1 ? "s" : ""} remaining before lockout
+                    {OTP_LIMITS.MAX_ATTEMPTS - otpFlow.attempts !== 1 ? "s" : ""} left
                   </p>
                 )}
               </>
@@ -228,28 +274,23 @@ export default function LoginPage() {
               label="Password"
               placeholder="Enter your password"
               type="password"
+              autoComplete="current-password"
               {...register("password")}
               error={errors.password?.message}
             />
 
-            <Button type="submit" className="w-full" size="lg" disabled={loading}>
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <>
-                  Sign In
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
+            <Button type="submit" className="w-full" size="lg" loading={loading}>
+              Sign In
+              <ArrowRight className="h-4 w-4" />
             </Button>
           </form>
         )}
       </div>
 
-      <p className="mt-6 text-center text-sm text-white/50">
-        Don&apos;t have an account?{" "}
-        <Link href="/register" className="font-medium text-white hover:underline">
-          Register
+      <p className="mt-5 text-center text-sm text-white/60">
+        New to Yaatra?{" "}
+        <Link href="/register" className="font-medium text-white hover:underline underline-offset-4">
+          Create an account
         </Link>
       </p>
     </div>

@@ -2,40 +2,55 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  User, MapPin, ChevronRight, LogOut, Camera, Loader2,
-  Shield, CreditCard, Lock, Phone, Car,
+  User,
+  MapPin,
+  ChevronRight,
+  LogOut,
+  Camera,
+  Loader2,
+  ShieldCheck,
+  CreditCard,
+  Lock,
+  Phone,
+  Car,
 } from "lucide-react";
 import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/authStore";
-import { getInitials } from "@/lib/utils";
+import { cn, getInitials } from "@/lib/utils";
 import api from "@/lib/api";
 import { API } from "@/lib/endpoints";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
+
+const genders = [
+  { value: "MALE", label: "Male" },
+  { value: "FEMALE", label: "Female" },
+  { value: "OTHER", label: "Other" },
+  { value: "PREFER_NOT_TO_SAY", label: "Prefer not to say" },
+] as const;
 
 export default function ProfilePage() {
   const { user, logout, updateUser } = useAuthStore();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // ─── Sheet states ──────────────────────────────────────
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [showRoleSwitch, setShowRoleSwitch] = useState(false);
+  const [avatarError, setAvatarError] = useState("");
 
-  // ─── Edit profile fields ───────────────────────────────
   const [name, setName] = useState(user?.name || "");
   const [email, setEmail] = useState(user?.email || "");
   const [city, setCity] = useState(user?.city || "");
+  const [gender, setGender] = useState(user?.gender || "");
 
-  // ─── Password fields ───────────────────────────────────
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
 
-  // ─── Fetch latest profile ──────────────────────────────
   useQuery({
     queryKey: ["profile"],
     queryFn: async () => {
@@ -47,20 +62,17 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (user) {
-      // Hydrate the edit form once the fetched profile arrives (async data post-mount).
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setName(user.name || "");
       setEmail(user.email || "");
       setCity(user.city || "");
+      setGender(user.gender || "");
     }
-    // Primitive deps intentionally: only re-sync when values change, so a
-    // background profile refetch never clobbers what the user is typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.name, user?.email, user?.city]);
+  }, [user?.name, user?.email, user?.city, user?.gender]);
 
-  // ─── Mutations ─────────────────────────────────────────
   const updateMutation = useMutation({
-    mutationFn: (data: { name?: string; email?: string; city?: string }) =>
+    mutationFn: (data: { name?: string; email?: string; city?: string; gender?: string }) =>
       api.patch(API.users.updateMe, data),
     onSuccess: (res) => {
       if (res.data) updateUser(res.data);
@@ -79,14 +91,18 @@ export default function ProfilePage() {
       return res.data;
     },
     onSuccess: (data) => {
+      setAvatarError("");
       updateUser(data);
       queryClient.invalidateQueries({ queryKey: ["profile"] });
+    },
+    onError: () => {
+      setAvatarError("Could not upload avatar. Please try a smaller image.");
     },
   });
 
   const passwordMutation = useMutation({
     mutationFn: (data: { currentPassword: string; newPassword: string }) =>
-      api.patch("/users/me", data),
+      api.patch(API.users.updateMe, data),
     onSuccess: () => {
       setShowChangePassword(false);
       setCurrentPassword("");
@@ -95,12 +111,12 @@ export default function ProfilePage() {
       setPasswordError("");
     },
     onError: (err: { response?: { data?: { message?: string } } }) => {
-      setPasswordError(err?.response?.data?.message || "Failed to update password");
+      setPasswordError(err?.response?.data?.message || "Could not update password.");
     },
   });
 
   const roleMutation = useMutation({
-    mutationFn: (role: string) => api.post("/users/me/role", { role }),
+    mutationFn: (role: string) => api.post(API.users.setRole, { role }),
     onSuccess: (res) => {
       updateUser(res.data);
       queryClient.invalidateQueries({ queryKey: ["profile"] });
@@ -110,24 +126,29 @@ export default function ProfilePage() {
 
   const roles = ["RIDER", "DRIVER", "BOTH"];
 
-  // ─── Handlers ──────────────────────────────────────────
-  const handleAvatarClick = () => fileInputRef.current?.click();
-
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) { alert("File size must be less than 5MB"); return; }
+    if (file.size > 5 * 1024 * 1024) {
+      setAvatarError("Avatar image must be smaller than 5 MB.");
+      return;
+    }
     const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-    if (!allowed.includes(file.type)) { alert("Only JPEG, PNG, WebP, and GIF images are allowed"); return; }
+    if (!allowed.includes(file.type)) {
+      setAvatarError("Only JPEG, PNG, WebP, or GIF images are supported.");
+      return;
+    }
+    setAvatarError("");
     avatarMutation.mutate(file);
     e.target.value = "";
   };
 
   const handleSaveProfile = () => {
-    const data: { name?: string; email?: string; city?: string } = {};
+    const data: { name?: string; email?: string; city?: string; gender?: string } = {};
     if (name !== user?.name) data.name = name;
     if (email !== user?.email) data.email = email;
     if (city !== user?.city) data.city = city;
+    if (gender && gender !== user?.gender) data.gender = gender;
     if (Object.keys(data).length > 0) {
       updateMutation.mutate(data);
     } else {
@@ -137,8 +158,14 @@ export default function ProfilePage() {
 
   const handlePasswordSubmit = () => {
     setPasswordError("");
-    if (newPassword.length < 8) { setPasswordError("Password must be at least 8 characters"); return; }
-    if (newPassword !== confirmPassword) { setPasswordError("Passwords do not match"); return; }
+    if (newPassword.length < 8) {
+      setPasswordError("Password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Passwords do not match.");
+      return;
+    }
     passwordMutation.mutate({ currentPassword, newPassword });
   };
 
@@ -146,17 +173,19 @@ export default function ProfilePage() {
     setName(user?.name || "");
     setEmail(user?.email || "");
     setCity(user?.city || "");
+    setGender(user?.gender || "");
     setShowEditProfile(true);
   };
 
-  return (
-    <div className="animate-fade-in space-y-4 md:space-y-6">
-      <h1 className="text-xl font-bold text-white md:text-2xl">Profile</h1>
+  const isDriver = user?.role === "DRIVER" || user?.role === "BOTH";
 
-      {/* ─── Avatar Card ───────────────────────────────── */}
-      <div className="flex flex-col items-center rounded-2xl border border-white/10 bg-[#0a0a0a] p-5 md:p-6">
-        <div className="relative mb-4">
-          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/10 text-2xl font-bold text-white overflow-hidden">
+  return (
+    <div className="animate-fade-in space-y-5">
+      <h1 className="text-2xl font-semibold tracking-tight text-white">Profile</h1>
+
+      <div className="flex flex-col items-center rounded-2xl border border-white/10 bg-[#0a0a0c] p-6 text-center">
+        <div className="relative mb-3.5">
+          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/10 text-xl font-semibold text-white overflow-hidden">
             {user?.avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={user.avatarUrl} alt={user.name} className="h-20 w-20 rounded-full object-cover" />
@@ -165,147 +194,259 @@ export default function ProfilePage() {
             )}
           </div>
           <button
-            onClick={handleAvatarClick}
+            type="button"
+            aria-label="Upload profile photo"
+            onClick={() => fileInputRef.current?.click()}
             disabled={avatarMutation.isPending}
-            className="absolute bottom-0 right-0 flex h-9 w-9 items-center justify-center rounded-full bg-white text-black hover:bg-white/90 transition-colors touch-target disabled:opacity-50"
+            className="absolute bottom-0 right-0 flex h-9 w-9 items-center justify-center rounded-full bg-white text-black hover:bg-white/90 transition-colors disabled:opacity-50 cursor-pointer"
           >
             {avatarMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
           </button>
-          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleFileChange} className="hidden" />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            onChange={handleFileChange}
+            className="hidden"
+          />
         </div>
         <h2 className="text-lg font-semibold text-white">{user?.name}</h2>
-        <p className="text-sm text-white/60">{user?.phone}</p>
-        <p className="text-xs text-white/40 capitalize mt-1">{user?.role?.toLowerCase()}</p>
+        <p className="text-sm text-white/60 tabular-nums">{user?.phone}</p>
+        <p className="mt-1 text-xs text-white/55 capitalize">
+          {user?.role?.toLowerCase()}
+          {user?.city ? ` · ${user.city}` : ""}
+        </p>
+        {avatarError && (
+          <p role="alert" className="mt-3 text-xs text-red-400">
+            {avatarError}
+          </p>
+        )}
       </div>
 
-      {/* ─── Actions List ──────────────────────────────── */}
       <div className="space-y-2">
-        <button onClick={openEditProfile}
-          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 text-left hover:bg-white/5 transition-colors touch-target">
-          <User className="h-5 w-5 text-white/50" />
-          <div className="flex-1"><p className="text-sm font-medium text-white">Edit Profile</p><p className="text-xs text-white/50">Update name, email, and city</p></div>
-          <ChevronRight className="h-4 w-4 text-white/40" />
+        <button
+          type="button"
+          onClick={openEditProfile}
+          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0c] p-3.5 text-left hover:bg-white/[0.04] transition-colors cursor-pointer touch-target"
+        >
+          <User className="h-5 w-5 text-white/55 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-white">Edit profile</p>
+            <p className="text-xs text-white/55">Name, email, city, and gender</p>
+          </div>
+          <ChevronRight className="h-4 w-4 text-white/45 shrink-0" />
         </button>
 
-        <Link href="/profile/places"
-          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 text-left hover:bg-white/5 transition-colors touch-target">
-          <MapPin className="h-5 w-5 text-white/50" />
-          <div className="flex-1"><p className="text-sm font-medium text-white">Saved Places</p><p className="text-xs text-white/50">Home, work, and favorites</p></div>
-          <ChevronRight className="h-4 w-4 text-white/40" />
+        <Link
+          href="/profile/places"
+          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0c] p-3.5 text-left hover:bg-white/[0.04] transition-colors touch-target"
+        >
+          <MapPin className="h-5 w-5 text-white/55 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-white">Saved places</p>
+            <p className="text-xs text-white/55">Home, work, and frequent destinations</p>
+          </div>
+          <ChevronRight className="h-4 w-4 text-white/45 shrink-0" />
         </Link>
 
-        <Link href="/safety"
-          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 text-left hover:bg-white/5 transition-colors touch-target">
-          <Shield className="h-5 w-5 text-white/50" />
-          <div className="flex-1"><p className="text-sm font-medium text-white">Safety & Emergency</p><p className="text-xs text-white/50">Emergency contacts, SOS, report issues</p></div>
-          <ChevronRight className="h-4 w-4 text-white/40" />
+        {isDriver && (
+          <Link
+            href="/driver/vehicles"
+            className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0c] p-3.5 text-left hover:bg-white/[0.04] transition-colors touch-target"
+          >
+            <Car className="h-5 w-5 text-white/55 shrink-0" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-white">Vehicles &amp; KYC</p>
+              <p className="text-xs text-white/55">Manage cars and driver verification documents</p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-white/45 shrink-0" />
+          </Link>
+        )}
+
+        <Link
+          href="/safety"
+          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0c] p-3.5 text-left hover:bg-white/[0.04] transition-colors touch-target"
+        >
+          <ShieldCheck className="h-5 w-5 text-white/55 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-white">Safety &amp; emergency</p>
+            <p className="text-xs text-white/55">Emergency contacts, SOS, and incident reports</p>
+          </div>
+          <ChevronRight className="h-4 w-4 text-white/45 shrink-0" />
         </Link>
 
         {user?.role !== "ADMIN" && (
-          <>
-            <button onClick={() => setShowRoleSwitch(!showRoleSwitch)}
-              className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 text-left hover:bg-white/5 transition-colors touch-target">
-              <Car className="h-5 w-5 text-white/50" />
-              <div className="flex-1"><p className="text-sm font-medium text-white">Switch Role</p><p className="text-xs text-white/50">Currently: {user?.role?.toLowerCase()}</p></div>
-              <ChevronRight className="h-4 w-4 text-white/40" />
+          <div>
+            <button
+              type="button"
+              aria-expanded={showRoleSwitch}
+              onClick={() => setShowRoleSwitch(!showRoleSwitch)}
+              className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0c] p-3.5 text-left hover:bg-white/[0.04] transition-colors cursor-pointer touch-target"
+            >
+              <Car className="h-5 w-5 text-white/55 shrink-0" />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-white">Switch role</p>
+                <p className="text-xs text-white/55 capitalize">Currently: {user?.role?.toLowerCase()}</p>
+              </div>
+              <ChevronRight
+                className={cn(
+                  "h-4 w-4 text-white/45 transition-transform shrink-0",
+                  showRoleSwitch && "rotate-90"
+                )}
+              />
             </button>
             {showRoleSwitch && (
-              <div className="ml-8 space-y-1">
+              <div className="mt-1.5 ml-4 grid grid-cols-3 gap-2">
                 {roles.map((role) => (
-                  <button key={role} onClick={() => roleMutation.mutate(role)}
+                  <button
+                    key={role}
+                    type="button"
+                    onClick={() => roleMutation.mutate(role)}
                     disabled={roleMutation.isPending || user?.role === role}
-                    className={`w-full rounded-lg px-3 py-2.5 text-left text-sm transition-colors touch-target ${user?.role === role ? "bg-white/10 text-white font-medium" : "text-white/50 hover:bg-white/5 hover:text-white/80"} disabled:opacity-50`}>
+                    className={cn(
+                      "rounded-xl border py-2.5 text-xs font-medium transition-colors cursor-pointer",
+                      user?.role === role
+                        ? "border-white bg-white text-black"
+                        : "border-white/10 bg-white/[0.03] text-white/70 hover:border-white/25"
+                    )}
+                  >
                     {role.charAt(0) + role.slice(1).toLowerCase()}
-                    {user?.role === role && " (current)"}
                   </button>
                 ))}
               </div>
             )}
-          </>
+          </div>
         )}
 
-        <Link href="/wallet"
-          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 text-left hover:bg-white/5 transition-colors touch-target">
-          <CreditCard className="h-5 w-5 text-white/50" />
-          <div className="flex-1"><p className="text-sm font-medium text-white">Payment & Wallet</p><p className="text-xs text-white/50">Manage UPI, cards, and wallet</p></div>
-          <ChevronRight className="h-4 w-4 text-white/40" />
+        <Link
+          href="/wallet"
+          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0c] p-3.5 text-left hover:bg-white/[0.04] transition-colors touch-target"
+        >
+          <CreditCard className="h-5 w-5 text-white/55 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-white">Payment &amp; wallet</p>
+            <p className="text-xs text-white/55">Balance, top-ups, and withdrawals</p>
+          </div>
+          <ChevronRight className="h-4 w-4 text-white/45 shrink-0" />
         </Link>
 
-        <button onClick={() => { setCurrentPassword(""); setNewPassword(""); setConfirmPassword(""); setPasswordError(""); setShowChangePassword(true); }}
-          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0a] p-3 text-left hover:bg-white/5 transition-colors touch-target">
-          <Lock className="h-5 w-5 text-white/50" />
-          <div className="flex-1"><p className="text-sm font-medium text-white">Change Password</p><p className="text-xs text-white/50">Update your account password</p></div>
-          <ChevronRight className="h-4 w-4 text-white/40" />
+        <button
+          type="button"
+          onClick={() => {
+            setCurrentPassword("");
+            setNewPassword("");
+            setConfirmPassword("");
+            setPasswordError("");
+            setShowChangePassword(true);
+          }}
+          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0a0a0c] p-3.5 text-left hover:bg-white/[0.04] transition-colors cursor-pointer touch-target"
+        >
+          <Lock className="h-5 w-5 text-white/55 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-white">Change password</p>
+            <p className="text-xs text-white/55">Update your account password</p>
+          </div>
+          <ChevronRight className="h-4 w-4 text-white/45 shrink-0" />
         </button>
       </div>
 
-      {/* ─── Sign Out ──────────────────────────────────── */}
-      <button onClick={logout}
-        className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/20 bg-red-500/5 py-3 text-sm font-medium text-red-400 hover:bg-red-500/10 transition-colors touch-target">
+      <Button type="button" variant="destructive" className="w-full" onClick={logout}>
         <LogOut className="h-4 w-4" /> Sign Out
-      </button>
+      </Button>
 
-      {/* ─── Edit Profile Sheet ────────────────────────── */}
-      <BottomSheet open={showEditProfile} onClose={() => setShowEditProfile(false)} title="Edit Profile">
+      <BottomSheet open={showEditProfile} onClose={() => setShowEditProfile(false)} title="Edit profile">
         <div className="space-y-4">
+          <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+          <Input
+            label="Email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+          />
+          <Input label="City" value={city} onChange={(e) => setCity(e.target.value)} placeholder="Your city" />
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">Name</label>
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)}
-              className="h-12 w-full rounded-xl border border-white/10 bg-white/5 px-4 text-sm text-white placeholder:text-white/40 focus:border-white/30 focus:outline-none focus:ring-1 focus:ring-white/20 touch-target md:h-11"
-              placeholder="Your name" />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">Email</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-              className="h-12 w-full rounded-xl border border-white/10 bg-white/5 px-4 text-sm text-white placeholder:text-white/40 focus:border-white/30 focus:outline-none focus:ring-1 focus:ring-white/20 touch-target md:h-11"
-              placeholder="you@example.com" />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">City</label>
-            <input type="text" value={city} onChange={(e) => setCity(e.target.value)}
-              className="h-12 w-full rounded-xl border border-white/10 bg-white/5 px-4 text-sm text-white placeholder:text-white/40 focus:border-white/30 focus:outline-none focus:ring-1 focus:ring-white/20 touch-target md:h-11"
-              placeholder="Your city" />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">Phone</label>
-            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-3">
-              <Phone className="h-4 w-4 text-white/40" />
-              <span className="text-sm text-white/60">{user?.phone}</span>
+            <span className="mb-1.5 block text-sm font-medium text-white/80">Gender</span>
+            <div className="grid grid-cols-2 gap-2">
+              {genders.map((g) => (
+                <button
+                  key={g.value}
+                  type="button"
+                  onClick={() => setGender(g.value)}
+                  className={cn(
+                    "rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer",
+                    gender === g.value
+                      ? "border-white bg-white text-black"
+                      : "border-white/10 bg-white/[0.04] text-white/70 hover:border-white/25"
+                  )}
+                >
+                  {g.label}
+                </button>
+              ))}
             </div>
-            <p className="mt-1 text-[10px] text-white/40">Phone number cannot be changed</p>
           </div>
-          <Button className="w-full" size="lg" onClick={handleSaveProfile}
-            disabled={updateMutation.isPending || !name}>
-            {updateMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save Changes"}
+          <div>
+            <span className="mb-1.5 block text-sm font-medium text-white/80">Phone</span>
+            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5">
+              <Phone className="h-4 w-4 text-white/45" />
+              <span className="text-sm text-white/65 tabular-nums">{user?.phone}</span>
+            </div>
+            <p className="mt-1 text-xs text-white/50">Phone number cannot be changed</p>
+          </div>
+          <Button
+            type="button"
+            className="w-full"
+            size="lg"
+            loading={updateMutation.isPending}
+            onClick={handleSaveProfile}
+            disabled={!name.trim()}
+          >
+            Save Changes
           </Button>
         </div>
       </BottomSheet>
 
-      {/* ─── Change Password Sheet ─────────────────────── */}
-      <BottomSheet open={showChangePassword} onClose={() => setShowChangePassword(false)} title="Change Password">
+      <BottomSheet
+        open={showChangePassword}
+        onClose={() => setShowChangePassword(false)}
+        title="Change password"
+      >
         <div className="space-y-4">
-          {passwordError && <div className="rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-400">{passwordError}</div>}
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">Current Password</label>
-            <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)}
-              className="h-12 w-full rounded-xl border border-white/10 bg-white/5 px-4 text-sm text-white placeholder:text-white/40 focus:border-white/30 focus:outline-none focus:ring-1 focus:ring-white/20 touch-target md:h-11"
-              placeholder="Enter current password" />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">New Password</label>
-            <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
-              className="h-12 w-full rounded-xl border border-white/10 bg-white/5 px-4 text-sm text-white placeholder:text-white/40 focus:border-white/30 focus:outline-none focus:ring-1 focus:ring-white/20 touch-target md:h-11"
-              placeholder="Min 8 characters" />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-white/70">Confirm New Password</label>
-            <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}
-              className="h-12 w-full rounded-xl border border-white/10 bg-white/5 px-4 text-sm text-white placeholder:text-white/40 focus:border-white/30 focus:outline-none focus:ring-1 focus:ring-white/20 touch-target md:h-11"
-              placeholder="Re-enter new password" />
-          </div>
-          <Button className="w-full" size="lg" onClick={handlePasswordSubmit}
-            disabled={passwordMutation.isPending || !currentPassword || !newPassword || !confirmPassword}>
-            {passwordMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Update Password"}
+          {passwordError && (
+            <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+              {passwordError}
+            </div>
+          )}
+          <Input
+            label="Current password"
+            type="password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder="Enter current password"
+          />
+          <Input
+            label="New password"
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="At least 8 characters"
+          />
+          <Input
+            label="Confirm new password"
+            type="password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="Re-enter new password"
+          />
+          <Button
+            type="button"
+            className="w-full"
+            size="lg"
+            loading={passwordMutation.isPending}
+            onClick={handlePasswordSubmit}
+            disabled={!currentPassword || !newPassword || !confirmPassword}
+          >
+            Update Password
           </Button>
         </div>
       </BottomSheet>

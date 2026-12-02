@@ -31,14 +31,24 @@ class _UpcomingRidesPageState extends ConsumerState<UpcomingRidesPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'My Rides',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'My Rides',
+                        style: TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => context.push('/rides/schedules'),
+                        icon: const Icon(Icons.event_repeat, size: 18),
+                        label: const Text('Schedules'),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   Row(

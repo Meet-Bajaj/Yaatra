@@ -1,110 +1,386 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
-import '../../../../core/widgets/skeleton.dart';
+import '../../../../core/widgets/app_card.dart';
+import '../../../auth/models/user_model.dart';
 import '../../../auth/providers/auth_providers.dart';
-import '../../../rides/models/trip.dart';
+import '../../../driver/data/driver_repository.dart';
+import '../../../driver/providers/driver_providers.dart';
+import '../../../notifications/providers/notifications_providers.dart';
 import '../../../rides/providers/rides_providers.dart';
+import '../../../wallet/providers/wallet_providers.dart';
 
-class HomePage extends ConsumerWidget {
+class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends ConsumerState<HomePage> {
+  bool _togglingDriver = false;
+
+  String _greeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  Future<void> _toggleDriverOnline(bool goOnline) async {
+    setState(() => _togglingDriver = true);
+    try {
+      final repo = ref.read(driverRepositoryProvider);
+      if (goOnline) {
+        double lat = 12.9716;
+        double lng = 77.5946;
+        try {
+          final perm = await Geolocator.checkPermission();
+          if (perm == LocationPermission.always ||
+              perm == LocationPermission.whileInUse) {
+            final pos = await Geolocator.getCurrentPosition();
+            lat = pos.latitude;
+            lng = pos.longitude;
+          }
+        } catch (_) {}
+        await repo.goOnline(lat: lat, lng: lng, zone: 'City Center');
+      } else {
+        await repo.goOffline();
+      }
+      ref.invalidate(driverProfileProvider);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update driver status: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _togglingDriver = false);
+    }
+  }
+
+  Future<void> _showRoleSwitcher(UserModel user) async {
+    const options = [
+      ('RIDER', 'Rider only'),
+      ('DRIVER', 'Driver only'),
+      ('BOTH', 'Rider & Driver'),
+    ];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Switch active mode',
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...options.map((item) {
+                final selected = user.primaryRole == item.$1;
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    item.$2,
+                    style: const TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 15,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  trailing: Icon(
+                    selected
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    color: selected ? AppColors.primary : AppColors.textMuted,
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    try {
+                      await ref.read(authProvider.notifier).setRole(item.$1);
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Role update failed: $e')),
+                        );
+                      }
+                    }
+                  },
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final userAsync = ref.watch(currentUserProvider);
-    final ridesAsync = ref.watch(upcomingRidesProvider);
     final user = userAsync.valueOrNull;
-    final isDriver = user?.isDriver ?? false;
-    final name = user?.name;
-    final greeting = (name == null || name.isEmpty)
-        ? 'Hello! 👋'
-        : 'Hello, $name! 👋';
+    final upcomingAsync = ref.watch(upcomingRidesProvider);
+    final walletAsync = ref.watch(walletProvider);
+    final notifAsync = ref.watch(notificationsProvider);
+    final places = ref.watch(savedPlacesProvider).valueOrNull ?? [];
+    final driverProfile =
+        user?.isDriver == true ? ref.watch(driverProfileProvider).valueOrNull : null;
+
+    final unreadCount =
+        (notifAsync.valueOrNull ?? []).where((n) => n.isUnread).length;
 
     return Scaffold(
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () async {
-            ref.invalidate(upcomingRidesProvider);
             ref.invalidate(currentUserProvider);
+            ref.invalidate(upcomingRidesProvider);
+            ref.invalidate(walletProvider);
+            ref.invalidate(notificationsProvider);
+            if (user?.isDriver == true) ref.invalidate(driverProfileProvider);
           },
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            greeting,
-                            style: TextStyle(
-                              fontFamily: 'Poppins',
-                              fontSize: 14,
-                              color: AppColors.textSecondary.withValues(
-                                alpha: 0.7,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            isDriver ? 'Ready to earn?' : 'Where are you going?',
-                            style: const TextStyle(
-                              fontFamily: 'Poppins',
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ],
+                _buildTopBar(context, user, walletAsync.valueOrNull?.balance, unreadCount),
+                const SizedBox(height: 20),
+                if (user?.isDriver == true) ...[
+                  _buildDriverPanel(driverProfile),
+                  const SizedBox(height: 20),
+                ],
+                if (user?.isRider ?? true) ...[
+                  _buildSearchHero(context, places),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ActionTile(
+                          icon: Icons.bolt_rounded,
+                          title: 'Ride Now',
+                          subtitle: 'On-demand pickup',
+                          onTap: () => context.push('/ride-now'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _ActionTile(
+                          icon: Icons.event_repeat_rounded,
+                          title: 'Plan Commute',
+                          subtitle: 'Daily shared rides',
+                          onTap: () => context.push('/plan-commute'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                SectionHeader(
+                  title: 'Upcoming Activity',
+                  actionText: 'All Rides',
+                  onAction: () => context.push('/rides/upcoming'),
+                ),
+                const SizedBox(height: 8),
+                upcomingAsync.when(
+                  loading: () => const AppCard(
+                    child: SizedBox(
+                      height: 60,
+                      child: Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       ),
                     ),
-                    if (user?.city != null && user!.city!.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceElevated,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppColors.borderWhite10),
-                        ),
-                        child: Row(
+                  ),
+                  error: (_, _) => AppCard(
+                    onTap: () => ref.invalidate(upcomingRidesProvider),
+                    child: const Text(
+                      'Could not load upcoming rides. Tap to retry.',
+                      style: TextStyle(color: AppColors.textSecondary),
+                    ),
+                  ),
+                  data: (upcoming) {
+                    if (upcoming.trips.isNotEmpty) {
+                      final trip = upcoming.trips.first;
+                      return AppCard(
+                        onTap: () => context.push('/active-trip/${trip.id}'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(
-                              Icons.location_on,
-                              size: 14,
-                              color: AppColors.primary,
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                StatusBadge.forStatus(trip.status),
+                                Text(
+                                  Formatters.currency(
+                                    trip.fareFinalNum > 0
+                                        ? trip.fareFinalNum
+                                        : trip.fareEstimateNum,
+                                  ),
+                                  style: AppTheme.tabularNumber.copyWith(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(height: 10),
                             Text(
-                              user.city!,
+                              '${trip.pickupAddress} -> ${trip.dropAddress}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontFamily: 'Poppins',
-                                fontSize: 12,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w500,
                                 color: AppColors.textPrimary,
                               ),
                             ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Tap to track live trip with ${trip.driverName}',
+                              style: const TextStyle(
+                                fontFamily: 'Poppins',
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
                           ],
                         ),
+                      );
+                    }
+
+                    if (upcoming.bookings.isNotEmpty) {
+                      final booking = upcoming.bookings.first;
+                      return AppCard(
+                        onTap: () => context.push('/rides/upcoming'),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Scheduled Commute Confirmed',
+                                    style: TextStyle(
+                                      fontFamily: 'Poppins',
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${booking.seatCount} seat(s) • ₹${booking.fareTotal}',
+                                    style: const TextStyle(
+                                      fontFamily: 'Poppins',
+                                      fontSize: 12,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(
+                              Icons.chevron_right,
+                              color: AppColors.textMuted,
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+
+                    return AppCard(
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceElevated,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.route_outlined,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'No active rides right now',
+                                  style: TextStyle(
+                                    fontFamily: 'Poppins',
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  'Book an instant ride or schedule your daily commute.',
+                                  style: TextStyle(
+                                    fontFamily: 'Poppins',
+                                    fontSize: 12,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 20),
+                const SectionHeader(title: 'Quick Access'),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _MiniShortcut(
+                        icon: Icons.calendar_today_outlined,
+                        label: 'Schedules',
+                        onTap: () => context.push('/rides/schedules'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _MiniShortcut(
+                        icon: Icons.shield_outlined,
+                        label: 'Safety SOS',
+                        onTap: () => context.push('/safety'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _MiniShortcut(
+                        icon: Icons.history_rounded,
+                        label: 'History',
+                        onTap: () => context.push('/rides/history'),
+                      ),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 24),
-                if (!isDriver) ...[
-                  _buildSearchBar(context),
-                  const SizedBox(height: 24),
-                ],
-                _buildQuickActions(context, isDriver: isDriver),
-                const SizedBox(height: 24),
-                _buildUpcomingRide(context, ref, ridesAsync),
               ],
             ),
           ),
@@ -113,530 +389,382 @@ class HomePage extends ConsumerWidget {
     );
   }
 
-  Widget _buildSearchBar(BuildContext context) {
-    return GestureDetector(
-      onTap: () => context.push('/ride-now'),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.borderWhite10),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.textPrimary.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: const Row(
-          children: [
-            Icon(Icons.search, color: AppColors.textMuted, size: 24),
-            SizedBox(width: 12),
-            Text(
-              'Search destination',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 15,
-                color: AppColors.textMuted,
-              ),
-            ),
-            Spacer(),
-            Icon(Icons.mic, color: AppColors.primary, size: 20),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildQuickActions(BuildContext context, {required bool isDriver}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Quick Actions',
-          style: TextStyle(
-            fontFamily: 'Poppins',
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: _buildActionCard(
-                context,
-                title: isDriver ? 'Go Online' : 'Ride Now',
-                subtitle: isDriver ? 'Start trip requests' : 'Find instant rides',
-                icon: isDriver ? Icons.power_settings_new : Icons.flash_on,
-                color: AppColors.primary,
-                onTap: () => context.push(
-                  isDriver ? '/driver/online' : '/ride-now',
-                ),
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildActionCard(
-                context,
-                title: isDriver ? 'Offer Seat' : 'Plan Commute',
-                subtitle: isDriver ? 'Publish your route' : 'Schedule daily rides',
-                icon: isDriver
-                    ? Icons.directions_car
-                    : Icons.calendar_today,
-                color: AppColors.carpoolBadge,
-                onTap: () => context.push(
-                  isDriver ? '/driver/offer' : '/plan-commute',
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: _buildSmallActionCard(
-                context,
-                title: isDriver ? 'My Offers' : 'My Rides',
-                icon: isDriver ? Icons.list_alt : Icons.directions_car_filled,
-                color: AppColors.proBadge,
-                onTap: () => context.push(
-                  isDriver ? '/driver/offers' : '/rides/upcoming',
-                ),
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildSmallActionCard(
-                context,
-                title: isDriver ? 'Earnings' : 'Wallet',
-                icon: isDriver
-                    ? Icons.payments_outlined
-                    : Icons.account_balance_wallet,
-                color: AppColors.warning,
-                onTap: () => context.push(
-                  isDriver ? '/driver/earnings' : '/wallet',
-                ),
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildSmallActionCard(
-                context,
-                title: 'Safety',
-                icon: Icons.shield,
-                color: AppColors.error,
-                onTap: () => context.push('/safety'),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildActionCard(
-    BuildContext context, {
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    final isLight = color == AppColors.primary;
-    final foreground = isLight ? AppColors.onPrimary : Colors.white;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: color.withValues(alpha: 0.3),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: foreground, size: 32),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: foreground,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 12,
-                color: foreground.withValues(alpha: 0.8),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSmallActionCard(
-    BuildContext context, {
-    required String title,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.borderWhite10),
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: color, size: 24),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: const TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUpcomingRide(
+  Widget _buildTopBar(
     BuildContext context,
-    WidgetRef ref,
-    AsyncValue<UpcomingRides> ridesAsync,
+    UserModel? user,
+    double? walletBalance,
+    int unreadCount,
   ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       children: [
-        const Text(
-          'Upcoming Ride',
-          style: TextStyle(
-            fontFamily: 'Poppins',
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textPrimary,
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: AppColors.primary,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Icon(
+            Icons.directions_car_rounded,
+            size: 22,
+            color: AppColors.onPrimary,
           ),
         ),
-        const SizedBox(height: 16),
-        ridesAsync.when(
-          data: (data) {
-            if (data.trips.isNotEmpty) {
-              return _buildTripCard(context, data.trips.first);
-            }
-            if (data.bookings.isNotEmpty) {
-              return _buildBookingCard(context, data.bookings.first);
-            }
-            return _buildEmptyRideCard(context);
-          },
-          loading: () => SkeletonLoader.card(),
-          error: (error, stackTrace) => Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.borderWhite10),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.error_outline,
-                  color: AppColors.error,
-                  size: 24,
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${_greeting()}, ${user?.name?.split(' ').first ?? 'Traveler'}',
+                style: const TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Could not load your rides',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 13,
-                      color: AppColors.textSecondary.withValues(alpha: 0.8),
-                    ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (user != null)
+                GestureDetector(
+                  onTap: () => _showRoleSwitcher(user),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${user.primaryRole} mode',
+                        style: const TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.expand_more,
+                        size: 14,
+                        color: AppColors.textSecondary,
+                      ),
+                    ],
                   ),
                 ),
-                TextButton(
-                  onPressed: () => ref.invalidate(upcomingRidesProvider),
-                  child: const Text(
-                    'Retry',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      color: AppColors.primary,
-                    ),
-                  ),
+            ],
+          ),
+        ),
+        if (walletBalance != null)
+          GestureDetector(
+            onTap: () => context.go('/wallet'),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceElevated,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Text(
+                Formatters.currency(walletBalance),
+                style: AppTheme.tabularNumber.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
                 ),
-              ],
+              ),
             ),
           ),
+        const SizedBox(width: 6),
+        Stack(
+          children: [
+            IconButton(
+              onPressed: () => context.go('/notifications'),
+              icon: const Icon(Icons.notifications_outlined),
+            ),
+            if (unreadCount > 0)
+              Positioned(
+                right: 10,
+                top: 10,
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(
+                    color: AppColors.error,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _buildEmptyRideCard(BuildContext context) {
-    return GestureDetector(
-      onTap: () => context.push('/ride-now'),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.borderWhite10),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(
-                Icons.directions_car,
-                color: AppColors.primary,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'No upcoming rides',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+  Widget _buildDriverPanel(dynamic driverProfile) {
+    final isOnline = driverProfile?.isOnline == true;
+    return AppCard(
+      color: AppColors.surface,
+      borderColor: isOnline ? AppColors.success.withValues(alpha: 0.45) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: isOnline
+                                ? AppColors.success
+                                : AppColors.textMuted,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          isOnline ? 'You are Online' : 'Driver Offline',
+                          style: const TextStyle(
+                            fontFamily: 'Poppins',
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Book a ride to get started',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 12,
-                      color: AppColors.textSecondary.withValues(alpha: 0.7),
+                    const SizedBox(height: 2),
+                    Text(
+                      isOnline
+                          ? 'Receiving nearby ride requests'
+                          : 'Go online or publish a commute seat',
+                      style: const TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const Icon(
-              Icons.arrow_forward_ios,
-              size: 16,
-              color: AppColors.textMuted,
-            ),
-          ],
-        ),
+              Switch(
+                value: isOnline,
+                onChanged: _togglingDriver ? null : _toggleDriverOnline,
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _MiniShortcut(
+                  icon: Icons.add_road_rounded,
+                  label: 'Offer Seat',
+                  onTap: () => context.push('/driver/offer'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _MiniShortcut(
+                  icon: Icons.inbox_outlined,
+                  label: 'Requests',
+                  onTap: () => context.push('/driver/requests'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _MiniShortcut(
+                  icon: Icons.list_alt_outlined,
+                  label: 'My Offers',
+                  onTap: () => context.push('/driver/offers'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _MiniShortcut(
+                  icon: Icons.payments_outlined,
+                  label: 'Earnings',
+                  onTap: () => context.push('/driver/earnings'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildTripCard(BuildContext context, Trip trip) {
-    final fare = trip.fareFinalNum > 0
-        ? trip.fareFinalNum
-        : trip.fareEstimateNum;
-    final when = trip.pickupTime ?? trip.createdAt;
-
-    return GestureDetector(
-      onTap: () => context.push('/rides/${trip.id}'),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.borderWhite10),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(
-                Icons.directions_car,
-                color: AppColors.primary,
-                size: 24,
-              ),
+  Widget _buildSearchHero(BuildContext context, List places) {
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Where are you heading?',
+            style: TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+          const SizedBox(height: 12),
+          InkWell(
+            onTap: () => context.push('/ride-now'),
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceElevated,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: const Row(
                 children: [
-                  Text(
-                    trip.driverName,
-                    style: const TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                  Icon(Icons.search_rounded, color: AppColors.textSecondary),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Enter pickup & destination...',
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: 14,
+                        color: AppColors.textMuted,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    trip.dropAddress.isEmpty
-                        ? trip.pickupAddress
-                        : trip.dropAddress,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 12,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    Formatters.rideDateTime(when),
-                    style: const TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 11,
-                      color: AppColors.textMuted,
-                    ),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 18,
+                    color: AppColors.textSecondary,
                   ),
                 ],
               ),
             ),
-            Text(
-              Formatters.currency(fare),
-              style: const TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: AppColors.primary,
+          ),
+          if (places.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 36,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: places.length + 1,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, idx) {
+                  if (idx == places.length) {
+                    return ActionChip(
+                      avatar: const Icon(Icons.add, size: 15),
+                      label: const Text('Add'),
+                      onPressed: () => context.push('/profile/places'),
+                    );
+                  }
+                  final place = places[idx];
+                  return ActionChip(
+                    avatar: const Icon(Icons.bookmark_outline, size: 15),
+                    label: Text(place.label),
+                    onPressed: () => context.push('/ride-now'),
+                  );
+                },
               ),
             ),
           ],
-        ),
+        ],
       ),
     );
   }
+}
 
-  Widget _buildBookingCard(BuildContext context, Booking booking) {
-    final instance = booking.instance;
-    final ride = instance?['ride'] as Map<String, dynamic>?;
-    final when = DateTime.tryParse(
-          (instance?['departureTime'] as String?) ??
-              (instance?['date'] as String?) ??
-              '',
-        ) ??
-        booking.createdAt;
+class _ActionTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
 
-    return GestureDetector(
-      onTap: () => context.push('/rides/upcoming'),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.borderWhite10),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: AppColors.carpoolBadge.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(
-                Icons.event_seat,
-                color: AppColors.carpoolBadge,
-                size: 24,
-              ),
+  const _ActionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.surfaceElevated,
+              borderRadius: BorderRadius.circular(10),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Carpool booking',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    (ride?['dropAddress'] as String?) ?? 'Scheduled ride',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 12,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${Formatters.rideDateTime(when)} • ${booking.seatCount} ${booking.seatCount == 1 ? 'seat' : 'seats'}',
-                    style: const TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 11,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                ],
-              ),
+            child: Icon(icon, size: 20, color: AppColors.textPrimary),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            style: const TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
             ),
-            Text(
-              Formatters.currency(booking.fareTotalNum),
-              style: const TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: AppColors.primary,
-              ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            style: const TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 12,
+              color: AppColors.textSecondary,
             ),
-          ],
-        ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniShortcut extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _MiniShortcut({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      child: Column(
+        children: [
+          Icon(icon, size: 20, color: AppColors.textPrimary),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
       ),
     );
   }

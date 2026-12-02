@@ -1,630 +1,419 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/primary_button.dart';
-import '../../../rides/data/rides_repository.dart';
+import '../../../../core/widgets/skeleton.dart';
 import '../../../rides/models/trip.dart';
 import '../../../rides/providers/rides_providers.dart';
+import '../../../rides/data/rides_repository.dart';
 import '../../../safety/data/safety_repository.dart';
 
-class ActiveTripPage extends ConsumerWidget {
+class ActiveTripPage extends ConsumerStatefulWidget {
+  final String tripId;
   const ActiveTripPage({super.key, required this.tripId});
 
-  final String tripId;
+  @override
+  ConsumerState<ActiveTripPage> createState() => _ActiveTripPageState();
+}
+
+class _ActiveTripPageState extends ConsumerState<ActiveTripPage> {
+  Timer? _pollTimer;
+  bool _ratedPrompted = false;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tripAsync = ref.watch(tripDetailProvider(tripId));
-
-    return Scaffold(
-      body: SafeArea(
-        child: tripAsync.when(
-          data: (trip) => _buildContent(context, ref, trip),
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, stackTrace) => ErrorState(
-            title: 'Could not load this trip',
-            subtitle: 'The trip details are unavailable right now.',
-            actionText: 'Retry',
-            onAction: () => ref.invalidate(tripDetailProvider(tripId)),
-          ),
-        ),
-      ),
-    );
+  void initState() {
+    super.initState();
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted) ref.invalidate(tripDetailProvider(widget.tripId));
+    });
   }
 
-  Widget _buildContent(BuildContext context, WidgetRef ref, Trip trip) {
-    final status = _statusInfo(trip.status);
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
 
-    return Column(
-      children: [
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () async => ref.invalidate(tripDetailProvider(tripId)),
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.arrow_back_ios),
-                        onPressed: () => context.pop(),
-                      ),
-                      _buildStatusChip(status),
-                      IconButton(
-                        icon: const Icon(Icons.share),
-                        onPressed: () => _shareTrip(context, ref),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  _buildMapPlaceholder(trip),
-                  const SizedBox(height: 20),
-                  _buildTripStatus(trip, status),
-                  const SizedBox(height: 20),
-                  _buildRouteCard(trip),
-                  if (trip.driver != null) ...[
-                    const SizedBox(height: 20),
-                    _buildDriverCard(trip),
-                  ],
-                  const SizedBox(height: 20),
-                  _buildTripActions(context, ref, trip),
-                ],
-              ),
+  Future<void> _callDriver(Trip trip) async {
+    final phone = trip.driver?['phone']?.toString();
+    if (phone == null || phone.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Driver phone number unavailable')),
+      );
+      return;
+    }
+    final uri = Uri(scheme: 'tel', path: phone);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    }
+  }
+
+  Future<void> _shareTrip() async {
+    try {
+      await ref.read(safetyRepositoryProvider).shareTrip(widget.tripId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Live trip tracking link shared with trusted contacts'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not share trip: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _triggerSos() async {
+    final confirm = await showConfirmSheet(
+      context,
+      title: 'Send Emergency SOS?',
+      message:
+          'This immediately alerts your emergency contacts and Yaatra safety support.',
+      confirmLabel: 'Send SOS',
+      isDestructive: true,
+    );
+    if (!confirm) return;
+    try {
+      await ref.read(safetyRepositoryProvider).triggerEmergency();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('SOS alert sent to safety support')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('SOS failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _cancelTrip() async {
+    final confirm = await showConfirmSheet(
+      context,
+      title: 'Cancel trip?',
+      message: 'Cancellation fees may apply if a driver is already arriving.',
+      confirmLabel: 'Cancel Trip',
+      isDestructive: true,
+    );
+    if (!confirm) return;
+    try {
+      await ref.read(ridesRepositoryProvider).cancelRide(widget.tripId);
+      ref.invalidate(tripDetailProvider(widget.tripId));
+      ref.invalidate(upcomingRidesProvider);
+      if (mounted) context.go('/rides/upcoming');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not cancel trip: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _showRatingSheet(Trip trip) async {
+    if (trip.driverId == null) return;
+    int score = 5;
+    final commentCtrl = TextEditingController();
+    bool submitting = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              14,
+              20,
+              20 + MediaQuery.of(ctx).viewInsets.bottom,
             ),
-          ),
-        ),
-        if (trip.status == 'COMPLETED' || trip.status == 'CANCELLED')
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: PrimaryButton(
-              text: 'Back to Home',
-              onPressed: () => context.go('/home'),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildStatusChip(({Color color, String label, double progress}) status) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: status.color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: status.color.withValues(alpha: 0.3)),
-      ),
-      child: Text(
-        status.label,
-        style: TextStyle(
-          fontFamily: 'Poppins',
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: status.color,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMapPlaceholder(Trip trip) {
-    return Container(
-      height: 200,
-      decoration: BoxDecoration(
-        color: AppColors.surfaceElevated,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borderWhite10),
-      ),
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.map, size: 48, color: AppColors.textMuted),
-            const SizedBox(height: 8),
-            Text(
-              '${Formatters.distance(_tripDistanceKm(trip))} • ${trip.pickupAddress}',
-              style: const TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 13,
-                color: AppColors.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTripStatus(
-    Trip trip,
-    ({Color color, String label, double progress}) status,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borderWhite10),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.access_time,
-                color: AppColors.primary,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                status.label,
-                style: const TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                _tripSummary(trip),
-                style: TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 12,
-                  color: AppColors.textSecondary.withValues(alpha: 0.7),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          LinearProgressIndicator(
-            value: status.progress,
-            backgroundColor: AppColors.surfaceElevated,
-            valueColor: const AlwaysStoppedAnimation<Color>(
-              AppColors.primary,
-            ),
-            borderRadius: BorderRadius.circular(4),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRouteCard(Trip trip) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borderWhite10),
-      ),
-      child: Column(
-        children: [
-          _buildRoutePoint(
-            color: AppColors.success,
-            label: 'Pickup',
-            address: trip.pickupAddress,
-            time: trip.pickupTime != null
-                ? Formatters.rideTime(trip.pickupTime!)
-                : '',
-          ),
-          const SizedBox(height: 12),
-          Container(
-            width: 2,
-            height: 24,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [AppColors.success, AppColors.error],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildRoutePoint(
-            color: AppColors.error,
-            label: 'Drop',
-            address: trip.dropAddress,
-            time: trip.endTime != null
-                ? Formatters.rideTime(trip.endTime!)
-                : '',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRoutePoint({
-    required Color color,
-    required String label,
-    required String address,
-    required String time,
-  }) {
-    return Row(
-      children: [
-        Icon(Icons.circle, size: 12, color: color),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              Text(
-                address.isEmpty ? 'Location not set' : address,
-                style: const TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (time.isNotEmpty)
-          Text(
-            time,
-            style: const TextStyle(
-              fontFamily: 'Poppins',
-              fontSize: 12,
-              color: AppColors.textSecondary,
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildDriverCard(Trip trip) {
-    final driver = trip.driver!;
-    final name = (driver['name'] as String?) ?? 'Driver';
-    final phone = (driver['phone'] as String?) ?? '';
-    final avatarUrl = driver['avatarUrl'] as String?;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borderWhite10),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: AppColors.surfaceElevated,
-            backgroundImage:
-                avatarUrl != null ? NetworkImage(avatarUrl) : null,
-            child: avatarUrl == null
-                ? const Icon(Icons.person, size: 28, color: AppColors.textMuted)
-                : null,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  name,
+                  'Rate your ride with ${trip.driverName}',
                   style: const TextStyle(
                     fontFamily: 'Poppins',
-                    fontSize: 15,
+                    fontSize: 18,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  phone.isEmpty ? 'Driver assigned' : Formatters.maskedPhone(phone),
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(5, (i) {
+                    final star = i + 1;
+                    return IconButton(
+                      onPressed: () => setModalState(() => score = star),
+                      icon: Icon(
+                        star <= score ? Icons.star : Icons.star_border,
+                        size: 34,
+                        color: star <= score
+                            ? AppColors.warning
+                            : AppColors.textMuted,
+                      ),
+                    );
+                  }),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: commentCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    hintText: 'Add a quick note (optional)',
                   ),
+                ),
+                const SizedBox(height: 16),
+                PrimaryButton(
+                  text: 'Submit Rating',
+                  isLoading: submitting,
+                  onPressed: () async {
+                    setModalState(() => submitting = true);
+                    try {
+                      await ref.read(safetyRepositoryProvider).submitRating(
+                            revieweeId: trip.driverId!,
+                            tripId: trip.id,
+                            score: score,
+                            comment: commentCtrl.text.trim().isNotEmpty
+                                ? commentCtrl.text.trim()
+                                : null,
+                          );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Thanks for rating!')),
+                        );
+                      }
+                    } catch (e) {
+                      setModalState(() => submitting = false);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Rating failed: $e')),
+                        );
+                      }
+                    }
+                  },
                 ),
               ],
             ),
           ),
-          Container(
-            decoration: BoxDecoration(
-              color: AppColors.success,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(
-              Icons.phone,
-              color: Colors.white,
-              size: 20,
-            ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tripAsync = ref.watch(tripDetailProvider(widget.tripId));
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: const Text('Live Trip'),
+        actions: [
+          IconButton(
+            onPressed: _triggerSos,
+            icon: const Icon(Icons.sos, color: AppColors.errorText),
+            tooltip: 'Emergency SOS',
+          ),
+          IconButton(
+            onPressed: () => ref.invalidate(tripDetailProvider(widget.tripId)),
+            icon: const Icon(Icons.refresh),
           ),
         ],
       ),
+      body: tripAsync.when(
+        loading: () => Padding(
+          padding: const EdgeInsets.all(16),
+          child: SkeletonLoader.card(),
+        ),
+        error: (err, _) => ErrorState(
+          title: 'Could not load trip',
+          subtitle: err.toString(),
+          actionText: 'Retry',
+          onAction: () => ref.invalidate(tripDetailProvider(widget.tripId)),
+        ),
+        data: (trip) {
+          if (trip.status == 'COMPLETED' || trip.status == 'CANCELLED') {
+            _pollTimer?.cancel();
+            if (trip.status == 'COMPLETED' && !_ratedPrompted) {
+              _ratedPrompted = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _showRatingSheet(trip);
+              });
+            }
+          }
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          StatusBadge.forStatus(trip.status),
+                          Text(
+                            Formatters.currency(
+                              trip.fareFinalNum > 0
+                                  ? trip.fareFinalNum
+                                  : trip.fareEstimateNum,
+                            ),
+                            style: AppTheme.tabularNumber.copyWith(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _StepIndicator(status: trip.status),
+                      const Divider(height: 24),
+                      Text(
+                        'Pickup: ${trip.pickupAddress}',
+                        style: const TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 13,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Drop: ${trip.dropAddress}',
+                        style: const TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 13,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                AppCard(
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 22,
+                        backgroundColor: AppColors.surfaceElevated,
+                        child: const Icon(
+                          Icons.person,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              trip.driver != null
+                                  ? trip.driverName
+                                  : 'Matching nearby driver...',
+                              style: const TextStyle(
+                                fontFamily: 'Poppins',
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              trip.driver != null
+                                  ? 'Verified driver'
+                                  : 'Searching for closest match',
+                              style: const TextStyle(
+                                fontFamily: 'Poppins',
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => _callDriver(trip),
+                        icon: const Icon(Icons.call_outlined),
+                      ),
+                      IconButton(
+                        onPressed: _shareTrip,
+                        icon: const Icon(Icons.share_outlined),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                if (trip.status == 'COMPLETED')
+                  PrimaryButton(
+                    text: 'Rate Driver',
+                    icon: Icons.star_outline,
+                    onPressed: () => _showRatingSheet(trip),
+                  )
+                else if (trip.status != 'CANCELLED')
+                  PrimaryButton(
+                    text: 'Cancel Trip',
+                    isOutlined: true,
+                    foregroundColor: AppColors.errorText,
+                    onPressed: _cancelTrip,
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
+}
 
-  Widget _buildTripActions(BuildContext context, WidgetRef ref, Trip trip) {
-    final canCancel = trip.status != 'COMPLETED' && trip.status != 'CANCELLED';
+class _StepIndicator extends StatelessWidget {
+  final String status;
+  const _StepIndicator({required this.status});
+
+  static const _steps = [
+    'SEARCHING',
+    'DRIVER_ASSIGNED',
+    'ARRIVING',
+    'IN_PROGRESS',
+    'COMPLETED',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final activeIdx = _steps.indexOf(status.toUpperCase());
     return Row(
-      children: [
-        Expanded(
-          child: _buildActionButton(
-            icon: Icons.warning_amber,
-            label: 'SOS',
-            color: AppColors.sosRed,
-            onTap: () => _showSOS(context, ref),
+      children: List.generate(_steps.length, (i) {
+        final reached = activeIdx >= i;
+        return Expanded(
+          child: Container(
+            height: 4,
+            margin: EdgeInsets.only(right: i < _steps.length - 1 ? 6 : 0),
+            decoration: BoxDecoration(
+              color: reached ? AppColors.primary : AppColors.surfaceElevated,
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildActionButton(
-            icon: Icons.share_location,
-            label: 'Share',
-            color: AppColors.primary,
-            onTap: () => _shareTrip(context, ref),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildActionButton(
-            icon: Icons.cancel,
-            label: 'Cancel',
-            color: AppColors.error,
-            onTap: canCancel ? () => _cancelTrip(context, ref) : null,
-          ),
-        ),
-      ],
+        );
+      }),
     );
-  }
-
-  Widget _buildActionButton({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback? onTap,
-  }) {
-    final enabled = onTap != null;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: enabled ? 0.1 : 0.04),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: color.withValues(alpha: enabled ? 0.3 : 0.1),
-          ),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: enabled ? color : AppColors.textDisabled, size: 24),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: enabled ? color : AppColors.textDisabled,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _shareTrip(BuildContext context, WidgetRef ref) async {
-    try {
-      await ref.read(safetyRepositoryProvider).shareTrip(tripId);
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Trip link shared with your contacts')),
-      );
-    } catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not share this trip')),
-      );
-    }
-  }
-
-  void _showSOS(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet(
-      context: context,
-      builder: (context) => Container(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.warning_amber, color: AppColors.sosRed, size: 48),
-            const SizedBox(height: 16),
-            const Text(
-              'Emergency SOS',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: AppColors.sosRed,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'This will alert your emergency contacts and share your live location.',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 14,
-                color: AppColors.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            PrimaryButton(
-              text: 'Send SOS Alert',
-              backgroundColor: AppColors.sosRed,
-              onPressed: () async {
-                Navigator.pop(context);
-                await _triggerSOS(context, ref);
-              },
-            ),
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text(
-                'Cancel',
-                style: TextStyle(
-                  fontFamily: 'Poppins',
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _triggerSOS(BuildContext context, WidgetRef ref) async {
-    try {
-      await ref.read(safetyRepositoryProvider).triggerEmergency();
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('SOS alert sent to your contacts')),
-      );
-    } catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not send the SOS alert')),
-      );
-    }
-  }
-
-  void _cancelTrip(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet(
-      context: context,
-      builder: (sheetContext) => Container(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Cancel Ride?',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'A cancellation fee may apply if the driver is already on the way.',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 14,
-                color: AppColors.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            PrimaryButton(
-              text: 'Yes, Cancel',
-              backgroundColor: AppColors.error,
-              onPressed: () async {
-                Navigator.pop(sheetContext);
-                try {
-                  await ref
-                      .read(ridesRepositoryProvider)
-                      .cancelRide(tripId);
-                  ref.invalidate(tripDetailProvider(tripId));
-                  ref.invalidate(upcomingRidesProvider);
-                  ref.invalidate(rideHistoryProvider);
-                  if (!context.mounted) return;
-                  context.go('/home');
-                } catch (error) {
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Could not cancel this ride'),
-                    ),
-                  );
-                }
-              },
-            ),
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: () => Navigator.pop(sheetContext),
-              child: const Text(
-                'Keep Ride',
-                style: TextStyle(
-                  fontFamily: 'Poppins',
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  double _tripDistanceKm(Trip trip) => trip.distanceKm ?? 0;
-
-  String _tripSummary(Trip trip) {
-    final parts = <String>[
-      if (trip.distanceKm != null) Formatters.distance(trip.distanceKm!),
-      if (trip.durationMin != null) Formatters.duration(trip.durationMin!),
-      if (trip.fareEstimateNum > 0) Formatters.currency(trip.fareEstimateNum),
-    ];
-    return parts.join(' • ');
-  }
-
-  ({Color color, String label, double progress}) _statusInfo(String status) {
-    switch (status) {
-      case 'SEARCHING':
-        return (
-          color: AppColors.info,
-          label: 'Finding a driver',
-          progress: 0.15,
-        );
-      case 'DRIVER_ASSIGNED':
-        return (
-          color: AppColors.warning,
-          label: 'Driver assigned',
-          progress: 0.3,
-        );
-      case 'ARRIVING':
-        return (
-          color: AppColors.warning,
-          label: 'Driver is arriving',
-          progress: 0.5,
-        );
-      case 'IN_PROGRESS':
-        return (
-          color: AppColors.primary,
-          label: 'Trip in progress',
-          progress: 0.75,
-        );
-      case 'COMPLETED':
-        return (color: AppColors.success, label: 'Completed', progress: 1);
-      case 'CANCELLED':
-        return (color: AppColors.error, label: 'Cancelled', progress: 0);
-      default:
-        return (
-          color: AppColors.textSecondary,
-          label: status.isEmpty ? 'Unknown' : status,
-          progress: 0,
-        );
-    }
   }
 }

@@ -11,10 +11,14 @@ class WalletData {
 
   factory WalletData.fromJson(Map<String, dynamic> json) {
     return WalletData(
-      walletId: json['walletId'] ?? '',
-      balance: (json['balance'] as num?)?.toDouble() ?? 0,
+      walletId: json['walletId']?.toString() ?? json['id']?.toString() ?? '',
+      balance: double.tryParse(json['balance']?.toString() ?? '0') ??
+          (json['balance'] as num?)?.toDouble() ??
+          0,
       recentTransactions: (json['recentTransactions'] as List? ?? [])
-          .map((e) => WalletTransaction.fromJson(e))
+          .whereType<Map>()
+          .map((e) =>
+              WalletTransaction.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
     );
   }
@@ -39,14 +43,21 @@ class WalletTransaction {
 
   factory WalletTransaction.fromJson(Map<String, dynamic> json) {
     return WalletTransaction(
-      id: json['id'] ?? '',
-      walletId: json['walletId'] ?? '',
+      id: json['id']?.toString() ?? '',
+      walletId: json['walletId']?.toString() ?? '',
       amount: double.tryParse(json['amount']?.toString() ?? '0') ?? 0,
-      type: json['type'] ?? '',
-      referenceId: json['referenceId'],
-      createdAt: DateTime.tryParse(json['createdAt'] ?? '') ?? DateTime.now(),
+      type: json['type']?.toString() ?? '',
+      referenceId: json['referenceId']?.toString(),
+      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          DateTime.now(),
     );
   }
 
-  bool get isCredit => type == 'TOPUP' || type == 'REFUND';
+  bool get isCredit {
+    final upper = type.toUpperCase();
+    return upper == 'TOPUP' ||
+        upper == 'REFUND' ||
+        upper == 'CREDIT' ||
+        upper == 'EARNING';
+  }
 }

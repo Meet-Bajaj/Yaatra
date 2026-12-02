@@ -159,7 +159,13 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     try {
       await ref.read(authRepositoryProvider).updateProfile(
         name: _nameController.text.trim(),
-        email: _emailController.text.trim().isNotEmpty ? _emailController.text.trim() : null,
+        email: _emailController.text.trim().isNotEmpty
+            ? _emailController.text.trim()
+            : null,
+        city: _cityController.text.trim().isNotEmpty
+            ? _cityController.text.trim()
+            : null,
+        gender: _gender,
       );
       ref.invalidate(currentUserProvider);
       if (mounted) {

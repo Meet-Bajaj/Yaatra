@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/api/dio_client.dart';
 import '../../../core/api/api_endpoints.dart';
+import '../../../core/api/dio_client.dart';
 import '../models/ride_option.dart';
 
 final rideRepositoryProvider = Provider<RideRepository>((ref) {
@@ -34,7 +34,31 @@ class RideRepository {
       'date': ?date,
       'time': ?time,
     });
-    return RideSearchResult.fromJson(response.data);
+    return RideSearchResult.fromJson(
+      Map<String, dynamic>.from(response.data as Map),
+    );
+  }
+
+  Future<Map<String, dynamic>> getFareEstimate({
+    required String type,
+    required double distanceKm,
+    required int durationMin,
+    int seats = 1,
+    double? pricePerSeat,
+  }) async {
+    final dio = _ref.read(dioClientProvider).dio;
+    final response = await dio.get(
+      ApiEndpoints.pricingEstimate,
+      queryParameters: {
+        'type': type,
+        'distanceKm': distanceKm.toStringAsFixed(2),
+        'durationMin': durationMin.toString(),
+        'surgeMultiplier': '1',
+        'seats': seats.toString(),
+        if (pricePerSeat != null) 'pricePerSeat': pricePerSeat.toString(),
+      },
+    );
+    return Map<String, dynamic>.from(response.data as Map);
   }
 
   Future<Map<String, dynamic>> bookRide({
@@ -64,6 +88,6 @@ class RideRepository {
       'dropAddress': dropAddress,
       'paymentMethod': ?paymentMethod,
     });
-    return response.data;
+    return Map<String, dynamic>.from(response.data as Map);
   }
 }

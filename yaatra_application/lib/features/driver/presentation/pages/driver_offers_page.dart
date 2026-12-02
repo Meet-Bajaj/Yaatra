@@ -2,296 +2,202 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/skeleton.dart';
-import '../../models/driver_models.dart';
+import '../../../../core/widgets/trust_badge.dart';
+import '../../data/driver_repository.dart';
 import '../../providers/driver_providers.dart';
 
 class DriverOffersPage extends ConsumerWidget {
   const DriverOffersPage({super.key});
+
+  Future<void> _toggleOffer(
+    BuildContext context,
+    WidgetRef ref,
+    String id,
+    String currentStatus,
+  ) async {
+    final nextStatus = currentStatus == 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
+    try {
+      await ref
+          .read(driverRepositoryProvider)
+          .toggleOfferStatus(id, nextStatus);
+      ref.invalidate(driverOffersProvider);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update offer: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteOffer(
+    BuildContext context,
+    WidgetRef ref,
+    String id,
+  ) async {
+    final confirmed = await showConfirmSheet(
+      context,
+      title: 'Delete commute offer?',
+      message: 'Future instances for this offer will no longer be bookable.',
+      confirmLabel: 'Delete Offer',
+      isDestructive: true,
+    );
+    if (!confirmed) return;
+
+    try {
+      await ref.read(driverRepositoryProvider).deleteOffer(id);
+      ref.invalidate(driverOffersProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Offer deleted')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not delete offer: $e')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final offersAsync = ref.watch(driverOffersProvider);
 
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_ios),
-                    onPressed: () => context.pop(),
-                  ),
-                  const Text(
-                    'My Offers',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: () async => ref.invalidate(driverOffersProvider),
-                child: offersAsync.when(
-                  data: (offers) {
-                    if (offers.isEmpty) {
-                      return ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: const Text('My Offers'),
+        actions: [
+          TextButton.icon(
+            onPressed: () => context.push('/driver/offer'),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Offer Seat'),
+          ),
+        ],
+      ),
+      body: offersAsync.when(
+        loading: () => ListView.separated(
+          padding: const EdgeInsets.all(16),
+          itemCount: 3,
+          separatorBuilder: (_, _) => const SizedBox(height: 12),
+          itemBuilder: (_, _) => SkeletonLoader.card(),
+        ),
+        error: (err, _) => ErrorState(
+          title: 'Could not load offers',
+          subtitle: err.toString(),
+          actionText: 'Retry',
+          onAction: () => ref.invalidate(driverOffersProvider),
+        ),
+        data: (offers) {
+          if (offers.isEmpty) {
+            return EmptyState(
+              icon: Icons.event_seat_outlined,
+              title: 'No seat offers yet',
+              subtitle:
+                  'Share empty seats on your daily commute to cut fuel costs.',
+              actionText: 'Offer a Seat',
+              onAction: () => context.push('/driver/offer'),
+            );
+          }
+
+          return RefreshIndicator(
+            onRefresh: () async => ref.invalidate(driverOffersProvider),
+            child: ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: offers.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
+              itemBuilder: (_, index) {
+                final offer = offers[index];
+                final isPaused = offer.status == 'PAUSED';
+                final firstSlot =
+                    offer.slots.isNotEmpty ? offer.slots.first : null;
+                final timeLabel = firstSlot?['time']?.toString() ?? '--:--';
+
+                return AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          const SizedBox(height: 60),
-                          EmptyState(
-                            icon: Icons.directions_car_outlined,
-                            title: 'No offers yet',
-                            subtitle:
-                                'Publish your commute route and start earning from empty seats.',
-                            actionText: 'Offer a Seat',
-                            onAction: () => context.push('/driver/offer'),
+                          StatusBadge.forStatus(offer.status),
+                          if (offer.womenOnly) ...[
+                            const SizedBox(width: 8),
+                            const TrustBadge.womenOnly(),
+                          ],
+                          const Spacer(),
+                          Text(
+                            '${Formatters.currency(offer.pricePerSeat)}/seat',
+                            style: AppTheme.tabularNumber.copyWith(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
                           ),
                         ],
-                      );
-                    }
-                    return ListView.builder(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 8,
                       ),
-                      itemCount: offers.length,
-                      itemBuilder: (context, index) => Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: _buildOfferCard(offers[index]),
+                      const SizedBox(height: 12),
+                      Text(
+                        '${offer.pickupAddress.isNotEmpty ? offer.pickupAddress : 'Pickup'} -> ${offer.dropAddress.isNotEmpty ? offer.dropAddress : 'Destination'}',
+                        style: const TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
-                    );
-                  },
-                  loading: () => ListView.builder(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    itemCount: 3,
-                    itemBuilder: (context, index) => Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: SkeletonLoader.card(),
-                    ),
-                  ),
-                  error: (error, stackTrace) => ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      const SizedBox(height: 60),
-                      ErrorState(
-                        title: 'Could not load offers',
-                        subtitle: 'Pull to refresh and try again.',
-                        actionText: 'Retry',
-                        onAction: () => ref.invalidate(driverOffersProvider),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Departs $timeLabel • ${offer.maxPassengers} seats • ${offer.vehicle?.displayName ?? 'Vehicle'}',
+                        style: const TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const Divider(height: 22),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton.icon(
+                            onPressed: () => _toggleOffer(
+                              context,
+                              ref,
+                              offer.id,
+                              offer.status,
+                            ),
+                            icon: Icon(
+                              isPaused ? Icons.play_arrow : Icons.pause,
+                              size: 18,
+                            ),
+                            label: Text(isPaused ? 'Resume' : 'Pause'),
+                          ),
+                          const SizedBox(width: 8),
+                          TextButton.icon(
+                            onPressed: () =>
+                                _deleteOffer(context, ref, offer.id),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.errorText,
+                            ),
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            label: const Text('Delete'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ),
-              ),
+                );
+              },
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOfferCard(DriverOffer offer) {
-    final isActive = offer.status == 'ACTIVE';
-    final slots = offer.slots;
-    final time = slots.isNotEmpty
-        ? ((slots.first['departureTime'] as String?) ?? '')
-        : '';
-    final days = slots
-        .map((slot) => (slot['day'] as String?) ?? '')
-        .where((day) => day.isNotEmpty)
-        .join(', ');
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isActive ? AppColors.success : AppColors.borderWhite10,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: isActive
-                      ? AppColors.success.withValues(alpha: 0.1)
-                      : AppColors.surfaceElevated,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  isActive ? 'Active' : offer.status,
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: isActive
-                        ? AppColors.success
-                        : AppColors.textSecondary,
-                  ),
-                ),
-              ),
-              Text(
-                '${offer.instances.length} upcoming',
-                style: const TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 11,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Icon(Icons.circle, size: 8, color: AppColors.success),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  offer.pickupAddress.isEmpty
-                      ? 'Pickup not set'
-                      : offer.pickupAddress,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 14,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(
-                Icons.arrow_forward,
-                size: 14,
-                color: AppColors.textMuted,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  offer.dropAddress.isEmpty
-                      ? 'Drop not set'
-                      : offer.dropAddress,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 14,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Icon(
-                Icons.access_time,
-                size: 14,
-                color: AppColors.textSecondary,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                time.isEmpty ? 'Time not set' : time,
-                style: const TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(width: 16),
-              const Icon(
-                Icons.calendar_today,
-                size: 14,
-                color: AppColors.textSecondary,
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  days.isEmpty ? 'No days scheduled' : days,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (offer.vehicle != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Icon(
-                  Icons.directions_car,
-                  size: 14,
-                  color: AppColors.textMuted,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    '${offer.vehicle!.displayName.trim()} • ${offer.vehicle!.licensePlate}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 12,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '${Formatters.currency(offer.pricePerSeat)} /seat',
-                style: const TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
-                ),
-              ),
-              Text(
-                '${offer.maxPassengers} seats',
-                style: const TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }

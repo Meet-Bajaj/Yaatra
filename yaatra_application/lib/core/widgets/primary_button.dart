@@ -20,7 +20,7 @@ class PrimaryButton extends StatelessWidget {
     this.isOutlined = false,
     this.icon,
     this.width,
-    this.height = 56,
+    this.height = 52,
     this.backgroundColor,
     this.foregroundColor,
   });
@@ -28,45 +28,58 @@ class PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (isOutlined) {
+      final fg = foregroundColor ?? AppColors.textPrimary;
       return SizedBox(
         width: width ?? double.infinity,
         height: height,
         child: OutlinedButton(
           onPressed: isLoading ? null : onPressed,
           style: OutlinedButton.styleFrom(
-            foregroundColor: foregroundColor ?? AppColors.textPrimary,
+            foregroundColor: fg,
+            side: BorderSide(
+              color: foregroundColor != null
+                  ? foregroundColor!.withValues(alpha: 0.45)
+                  : AppColors.borderStrong,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
           ),
-          child: _buildChild(),
+          child: _buildChild(fg),
         ),
       );
     }
 
+    final bg = backgroundColor ?? AppColors.primary;
+    final fg = foregroundColor ?? AppColors.onPrimary;
     return SizedBox(
       width: width ?? double.infinity,
       height: height,
       child: ElevatedButton(
         onPressed: isLoading ? null : onPressed,
         style: ElevatedButton.styleFrom(
-          backgroundColor: backgroundColor ?? AppColors.primary,
-          foregroundColor: foregroundColor ?? AppColors.onPrimary,
-          disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.6),
-          disabledForegroundColor: AppColors.onPrimary.withValues(alpha: 0.6),
+          backgroundColor: bg,
+          foregroundColor: fg,
+          disabledBackgroundColor: bg.withValues(alpha: 0.45),
+          disabledForegroundColor: fg.withValues(alpha: 0.55),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
-        child: _buildChild(),
+        child: _buildChild(fg),
       ),
     );
   }
 
-  Widget _buildChild() {
+  Widget _buildChild(Color spinnerColor) {
     if (isLoading) {
       return SizedBox(
-        width: 24,
-        height: 24,
+        width: 22,
+        height: 22,
         child: CircularProgressIndicator(
-          strokeWidth: 2.5,
-          valueColor: AlwaysStoppedAnimation<Color>(
-            foregroundColor ?? AppColors.onPrimary,
-          ),
+          strokeWidth: 2.2,
+          valueColor: AlwaysStoppedAnimation<Color>(spinnerColor),
         ),
       );
     }
@@ -74,10 +87,16 @@ class PrimaryButton extends StatelessWidget {
     if (icon != null) {
       return Row(
         mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 20),
+          Icon(icon, size: 19),
           const SizedBox(width: 8),
-          Text(text),
+          Flexible(
+            child: Text(
+              text,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       );
     }

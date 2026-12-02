@@ -19,20 +19,21 @@ class ChipFilter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final activeBg = selectedColor ?? AppColors.primary;
+    final activeFg = activeBg.computeLuminance() > 0.5
+        ? AppColors.onPrimary
+        : Colors.white;
+
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: isSelected
-              ? (selectedColor ?? AppColors.primary)
-              : AppColors.surfaceElevated,
+          color: isSelected ? activeBg : AppColors.surfaceElevated,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected
-                ? (selectedColor ?? AppColors.primary)
-                : AppColors.border,
+            color: isSelected ? activeBg : AppColors.border,
           ),
         ),
         child: Row(
@@ -42,7 +43,7 @@ class ChipFilter extends StatelessWidget {
               Icon(
                 icon,
                 size: 16,
-                color: isSelected ? Colors.white : AppColors.textSecondary,
+                color: isSelected ? activeFg : AppColors.textSecondary,
               ),
               const SizedBox(width: 6),
             ],
@@ -51,8 +52,8 @@ class ChipFilter extends StatelessWidget {
               style: TextStyle(
                 fontFamily: 'Poppins',
                 fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: isSelected ? Colors.white : AppColors.textSecondary,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                color: isSelected ? activeFg : AppColors.textSecondary,
               ),
             ),
           ],

@@ -28,9 +28,56 @@ class HelpSupportPage extends StatelessWidget {
             ]),
             const SizedBox(height: 24),
             _buildSection('Other', [
-              _buildLinkItem(Icons.description_outlined, 'Terms of Service', () {}),
-              _buildLinkItem(Icons.privacy_tip_outlined, 'Privacy Policy', () {}),
-              _buildLinkItem(Icons.info_outline, 'About Yaatra', () {}),
+              _buildLinkItem(
+                Icons.description_outlined,
+                'Terms of Service',
+                () => showDialog<void>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Terms of Service'),
+                    content: const Text(
+                      'By using Yaatra, riders and drivers agree to follow local traffic regulations, maintain verified profile details, and honor confirmed ride commitments.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              _buildLinkItem(
+                Icons.privacy_tip_outlined,
+                'Privacy Policy',
+                () => showDialog<void>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Privacy Policy'),
+                    content: const Text(
+                      'Location and trip data are used solely for live matching, safety SOS alerts, and fare settlement, and are never sold to third parties.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              _buildLinkItem(
+                Icons.info_outline,
+                'About Yaatra',
+                () => showAboutDialog(
+                  context: context,
+                  applicationName: 'Yaatra',
+                  applicationVersion: '1.0.0',
+                  children: const [
+                    Text('Trusted urban rides & daily commute carpooling.'),
+                  ],
+                ),
+              ),
             ]),
           ],
         ),

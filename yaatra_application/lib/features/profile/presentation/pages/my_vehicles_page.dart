@@ -19,7 +19,7 @@ class MyVehiclesPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('My Vehicles')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddVehicleSheet(context, ref),
+        onPressed: () => _showVehicleSheet(context, ref),
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.onPrimary,
         icon: const Icon(Icons.add),
@@ -83,7 +83,14 @@ class MyVehiclesPage extends ConsumerWidget {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.delete_outline, color: AppColors.error, size: 22),
+                      icon: const Icon(Icons.edit_outlined,
+                          color: AppColors.textSecondary, size: 21),
+                      onPressed: () =>
+                          _showVehicleSheet(context, ref, existing: vehicle),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline,
+                          color: AppColors.error, size: 22),
                       onPressed: () => _deleteVehicle(context, ref, vehicle['id']),
                     ),
                   ],
@@ -118,35 +125,93 @@ class MyVehiclesPage extends ConsumerWidget {
     }
   }
 
-  void _showAddVehicleSheet(BuildContext context, WidgetRef ref) {
-    final makeController = TextEditingController();
-    final modelController = TextEditingController();
-    final plateController = TextEditingController();
-    final colorController = TextEditingController();
-    int capacity = 4;
+  void _showVehicleSheet(
+    BuildContext context,
+    WidgetRef ref, {
+    Map<String, dynamic>? existing,
+  }) {
+    final isEdit = existing != null;
+    final makeController = TextEditingController(
+      text: existing?['make']?.toString() ?? '',
+    );
+    final modelController = TextEditingController(
+      text: existing?['model']?.toString() ?? '',
+    );
+    final plateController = TextEditingController(
+      text: existing?['licensePlate']?.toString() ?? '',
+    );
+    final colorController = TextEditingController(
+      text: existing?['color']?.toString() ?? '',
+    );
+    int capacity = (existing?['capacity'] as num?)?.toInt() ?? 4;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) => Padding(
-          padding: EdgeInsets.only(left: 24, right: 24, top: 24, bottom: MediaQuery.of(ctx).viewInsets.bottom + 24),
+          padding: EdgeInsets.only(
+            left: 24,
+            right: 24,
+            top: 24,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Add Vehicle', style: TextStyle(fontFamily: 'Poppins', fontSize: 20, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                Text(
+                  isEdit ? 'Edit Vehicle' : 'Add Vehicle',
+                  style: const TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
                 const SizedBox(height: 20),
-                TextField(controller: makeController, decoration: const InputDecoration(labelText: 'Make', hintText: 'e.g. Maruti')),
+                TextField(
+                  controller: makeController,
+                  decoration: const InputDecoration(
+                    labelText: 'Make',
+                    hintText: 'e.g. Maruti',
+                  ),
+                ),
                 const SizedBox(height: 16),
-                TextField(controller: modelController, decoration: const InputDecoration(labelText: 'Model', hintText: 'e.g. Swift Dzire')),
+                TextField(
+                  controller: modelController,
+                  decoration: const InputDecoration(
+                    labelText: 'Model',
+                    hintText: 'e.g. Swift Dzire',
+                  ),
+                ),
                 const SizedBox(height: 16),
-                TextField(controller: plateController, decoration: const InputDecoration(labelText: 'License Plate', hintText: 'KA01AB1234')),
+                TextField(
+                  controller: plateController,
+                  decoration: const InputDecoration(
+                    labelText: 'License Plate',
+                    hintText: 'KA01AB1234',
+                  ),
+                ),
                 const SizedBox(height: 16),
-                TextField(controller: colorController, decoration: const InputDecoration(labelText: 'Color', hintText: 'e.g. White')),
+                TextField(
+                  controller: colorController,
+                  decoration: const InputDecoration(
+                    labelText: 'Color',
+                    hintText: 'e.g. White',
+                  ),
+                ),
                 const SizedBox(height: 16),
-                const Text('Capacity', style: TextStyle(fontFamily: 'Poppins', fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
+                const Text(
+                  'Capacity',
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Row(
                   children: [2, 4, 6].map((c) {
@@ -156,13 +221,31 @@ class MyVehiclesPage extends ConsumerWidget {
                       child: GestureDetector(
                         onTap: () => setSheetState(() => capacity = c),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: isSelected ? AppColors.primary : AppColors.inputFill,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: isSelected ? AppColors.primary : AppColors.inputBorder),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 10,
                           ),
-                          child: Text('$c', style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.w600, color: isSelected ? AppColors.onPrimary : AppColors.textPrimary)),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? AppColors.primary
+                                : AppColors.inputFill,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: isSelected
+                                  ? AppColors.primary
+                                  : AppColors.inputBorder,
+                            ),
+                          ),
+                          child: Text(
+                            '$c',
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontWeight: FontWeight.w600,
+                              color: isSelected
+                                  ? AppColors.onPrimary
+                                  : AppColors.textPrimary,
+                            ),
+                          ),
                         ),
                       ),
                     );
@@ -174,19 +257,32 @@ class MyVehiclesPage extends ConsumerWidget {
                   height: 52,
                   child: ElevatedButton(
                     onPressed: () async {
-                      if (makeController.text.isEmpty || modelController.text.isEmpty || plateController.text.isEmpty) return;
+                      if (makeController.text.trim().isEmpty ||
+                          modelController.text.trim().isEmpty ||
+                          plateController.text.trim().isEmpty) {
+                        return;
+                      }
                       final dio = ref.read(dioClientProvider).dio;
-                      await dio.post('/users/me/vehicles', data: {
+                      final payload = {
                         'make': makeController.text.trim(),
                         'model': modelController.text.trim(),
-                        'licensePlate': plateController.text.trim().toUpperCase(),
+                        'licensePlate':
+                            plateController.text.trim().toUpperCase(),
                         'color': colorController.text.trim(),
                         'capacity': capacity,
-                      });
+                      };
+                      if (isEdit) {
+                        await dio.patch(
+                          '/users/me/vehicles/${existing['id']}',
+                          data: payload,
+                        );
+                      } else {
+                        await dio.post('/users/me/vehicles', data: payload);
+                      }
                       ref.invalidate(vehiclesProvider);
                       if (ctx.mounted) Navigator.pop(ctx);
                     },
-                    child: const Text('Add Vehicle'),
+                    child: Text(isEdit ? 'Save Vehicle' : 'Add Vehicle'),
                   ),
                 ),
               ],

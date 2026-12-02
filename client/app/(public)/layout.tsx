@@ -1,19 +1,26 @@
 "use client";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore } from "@/stores/authStore";
 
-export default function PublicLayout({ children }: { children: React.ReactNode }) {
+function PublicLayoutInner({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const token = useAuthStore((s) => s.token);
   const hasHydrated = useAuthStore((s) => s._hasHydrated);
 
+  const rawNext = searchParams.get("next");
+  const safeNext =
+    rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//")
+      ? rawNext
+      : "/dashboard";
+
   useEffect(() => {
     if (hasHydrated && token) {
-      router.replace("/dashboard");
+      router.replace(safeNext);
     }
-  }, [hasHydrated, token, router]);
+  }, [hasHydrated, token, router, safeNext]);
 
   if (hasHydrated && token) return null;
 
@@ -27,5 +34,13 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
         {children}
       </div>
     </div>
+  );
+}
+
+export default function PublicLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<div className="min-h-dvh bg-black" />}>
+      <PublicLayoutInner>{children}</PublicLayoutInner>
+    </Suspense>
   );
 }

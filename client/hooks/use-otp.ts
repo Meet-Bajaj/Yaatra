@@ -15,7 +15,13 @@ export const OTP_LIMITS = { MAX_ATTEMPTS, LOCKOUT_SECONDS, RESEND_SECONDS };
 /**
  * Shared OTP verify/resend flow with attempt lockout and resend countdown.
  */
-export function useOtpFlow({ phone }: { phone: string }) {
+export function useOtpFlow({
+  phone,
+  redirectTo = "/dashboard",
+}: {
+  phone: string;
+  redirectTo?: string;
+}) {
   const router = useRouter();
   const { setAuth } = useAuthStore();
 
@@ -63,7 +69,7 @@ export function useOtpFlow({ phone }: { phone: string }) {
       }
 
       setAuth(user, access_token);
-      router.push("/dashboard");
+      router.push(redirectTo);
     } catch {
       const newAttempts = attempts + 1;
       setAttempts(newAttempts);
@@ -80,7 +86,7 @@ export function useOtpFlow({ phone }: { phone: string }) {
     } finally {
       setLoading(false);
     }
-  }, [otp, locked, phone, attempts, setAuth, router]);
+  }, [otp, locked, phone, attempts, setAuth, router, redirectTo]);
 
   const resend = useCallback(async () => {
     if (!canResend) return;

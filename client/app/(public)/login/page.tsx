@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -18,8 +18,15 @@ import { cn } from "@/lib/utils";
 
 type LoginMode = "otp" | "password";
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawNext = searchParams.get("next");
+  const safeNext =
+    rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//")
+      ? rawNext
+      : "/dashboard";
+
   const { setAuth } = useAuthStore();
   const [mode, setMode] = useState<LoginMode>("otp");
   const [loading, setLoading] = useState(false);
@@ -32,6 +39,7 @@ export default function LoginPage() {
 
   const otpFlow = useOtpFlow({
     phone: phone ? formatPhone(phone) : "",
+    redirectTo: safeNext,
   });
 
   const {
@@ -77,7 +85,7 @@ export default function LoginPage() {
       });
       const { user, access_token } = res.data;
       setAuth(user, access_token);
-      router.push("/dashboard");
+      router.push(safeNext);
     } catch (err: unknown) {
       const message =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
@@ -114,7 +122,7 @@ export default function LoginPage() {
             <p>{displayError}</p>
             {otpFlow.needsRegistration && (
               <Link
-                href={`/register?phone=${encodeURIComponent(phone)}`}
+                href={`/register?phone=${encodeURIComponent(phone)}${rawNext ? `&next=${encodeURIComponent(safeNext)}` : ""}`}
                 className="mt-2 inline-block font-medium text-white underline underline-offset-4"
               >
                 Create an account
@@ -289,10 +297,21 @@ export default function LoginPage() {
 
       <p className="mt-5 text-center text-sm text-white/60">
         New to Yaatra?{" "}
-        <Link href="/register" className="font-medium text-white hover:underline underline-offset-4">
+        <Link
+          href={rawNext ? `/register?next=${encodeURIComponent(safeNext)}` : "/register"}
+          className="font-medium text-white hover:underline underline-offset-4"
+        >
           Create an account
         </Link>
       </p>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginForm />
+    </Suspense>
   );
 }

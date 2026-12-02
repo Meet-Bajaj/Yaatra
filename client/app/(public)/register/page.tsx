@@ -37,6 +37,11 @@ function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const prefillPhone = (searchParams.get("phone") || "").replace(/\D/g, "").slice(0, 10);
+  const rawNext = searchParams.get("next");
+  const safeNext =
+    rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//")
+      ? rawNext
+      : "/dashboard";
   const { setAuth } = useAuthStore();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -79,7 +84,7 @@ function RegisterForm() {
         await api.post(API.users.setRole, { role: "BOTH" }).catch(() => {});
       }
 
-      router.push("/dashboard");
+      router.push(safeNext);
     } catch (err: unknown) {
       const message =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||

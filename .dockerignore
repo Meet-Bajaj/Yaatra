@@ -1,0 +1,32 @@
+# Git
+.git
+.gitignore
+
+# Editor directories
+.vscode
+.idea
+
+# Flutter mobile application build artifacts
+yaatra_application/build/
+yaatra_application/.dart_tool/
+yaatra_application/android/.gradle/
+yaatra_application/ios/Pods/
+
+# Node modules and build output (will be built fresh inside containers)
+**/node_modules/
+backend/dist/
+client/.next/
+
+# Environment files
+**/.env
+**/.env.*
+!**/docker/**/*.env
+
+# Documentation binaries and test artifacts
+*.docx
+*.pptx
+screenshots/
+screenshots_mobile/
+task/
+state/
+.opencode/

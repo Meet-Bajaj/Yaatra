@@ -1,45 +1,66 @@
+# ==============================================================================
+# Yaatra Root Docker Compose Configuration
+# References the dedicated docker/ directory services and Dockerfiles.
+# All environment variables built-in: No external .env file required.
+# ==============================================================================
+
 services:
+  # ----------------------------------------------------------------------------
+  # PostgreSQL with PostGIS Spatial Extensions
+  # ----------------------------------------------------------------------------
   postgres:
     image: postgis/postgis:16-3.4-alpine
-    container_name: yaatri-postgres
+    container_name: yaatra-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: admin
-      POSTGRES_PASSWORD: SuperSecurePassword1 23!
+      POSTGRES_PASSWORD: SuperSecurePassword123!
       POSTGRES_DB: yaatri
+      PGDATA: /var/lib/postgresql/data/pgdata
     ports:
       - "5432:5432"
     volumes:
-      - yaatri-pg-data:/var/lib/postgresql/data
+      - yaatra-pg-data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U admin -d yaatri"]
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - yaatra-network
 
+  # ----------------------------------------------------------------------------
+  # Redis Cache & Ephemeral Real-time Data
+  # ----------------------------------------------------------------------------
   redis:
     image: redis:7-alpine
-    container_name: yaatri-redis
+    container_name: yaatra-redis
     restart: unless-stopped
     command: >
       redis-server
-      --maxmemory 64mb
+      --maxmemory 128mb
       --maxmemory-policy volatile-ttl
       --save ""
       --appendonly no
     ports:
       - "6379:6379"
     volumes:
-      - yaatri-redis-data:/data
+      - yaatra-redis-data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - yaatra-network
 
+  # ----------------------------------------------------------------------------
+  # MinIO S3-Compatible Object Storage
+  # ----------------------------------------------------------------------------
   minio:
     image: minio/minio:latest
-    container_name: yaatri-minio
+    container_name: yaatra-minio
     restart: unless-stopped
     environment:
       MINIO_ROOT_USER: minio_admin
@@ -49,16 +70,112 @@ services:
       - "9001:9001"
     command: server /data --console-address ":9001"
     volumes:
-      - yaatri-minio-data:/data
+      - yaatra-minio-data:/data
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - yaatra-network
 
+  # MinIO Bucket Auto-Provisioning (ensures yaatra-documents bucket exists)
+  minio-init:
+    image: minio/mc:latest
+    container_name: yaatra-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      /usr/bin/mc alias set local http://minio:9000 minio_admin MinioSecurePassword789!;
+      /usr/bin/mc mb local/yaatra-documents --ignore-existing;
+      echo 'MinIO bucket yaatra-documents verified.';
+      exit 0;
+      "
+    networks:
+      - yaatra-network
+
+  # ----------------------------------------------------------------------------
+  # Yaatra Backend API (NestJS + Prisma)
+  # ----------------------------------------------------------------------------
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+    container_name: yaatra-backend
+    restart: unless-stopped
+    ports:
+      - "5001:5001"
+    environment:
+      NODE_ENV: production
+      PORT: 5001
+      DATABASE_URL: postgresql://admin:SuperSecurePassword123!@postgres:5432/yaatri
+      JWT_SECRET: yaatra-jwt-secret-2024-change-in-production
+      OTP_PROVIDER: twilio
+      OTP_API_KEY: dev_otp_api_key_yaatra
+      MASTER_OTP: "TRUE"
+      MASTER_OTP_VALUE: "123456"
+      TWILIO_ACCOUNT_SID: AC_yaatra_mock_account_sid_docker
+      TWILIO_AUTH_TOKEN: yaatra_mock_auth_token_docker
+      TWILIO_FROM_NUMBER: "+1234567890"
+      REDIS_URL: redis://redis:6379
+      RAZORPAY_KEY_ID: rzp_test_mock_docker_key_id
+      RAZORPAY_KEY_SECRET: rzp_test_mock_docker_secret
+      FCM_SERVER_KEY: mock_docker_fcm_server_key
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: minio_admin
+      MINIO_SECRET_KEY: MinioSecurePassword789!
+      MINIO_BUCKET: yaatra-documents
+      MINIO_USE_SSL: "false"
+      GOOGLE_MAPS_API_KEY: mock_docker_google_maps_key
+      CORS_ORIGIN: http://localhost:3000,http://localhost:5001,http://localhost:5173,http://localhost:8081,http://127.0.0.1:3000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - yaatra-network
+
+  # ----------------------------------------------------------------------------
+  # Yaatra Web Client (Next.js 16 + React 19)
+  # ----------------------------------------------------------------------------
+  client:
+    build:
+      context: .
+      dockerfile: docker/client/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:5001
+        NEXT_PUBLIC_MAPS_PROVIDER: leaflet
+        NEXT_PUBLIC_MAPS_KEY: ""
+    container_name: yaatra-client
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      NEXT_TELEMETRY_DISABLED: 1
+      NEXT_PUBLIC_API_URL: http://localhost:5001
+      NEXT_PUBLIC_MAPS_PROVIDER: leaflet
+      NEXT_PUBLIC_MAPS_KEY: ""
+    depends_on:
+      backend:
+        condition: service_started
+    networks:
+      - yaatra-network
+
+  # ----------------------------------------------------------------------------
+  # Prisma Studio Database GUI
+  # ----------------------------------------------------------------------------
   prisma-studio:
     image: node:20-alpine
-    container_name: yaatri-prisma-studio
+    container_name: yaatra-prisma-studio
+    restart: unless-stopped
     working_dir: /app
     entrypoint: ["sh", "-c"]
     command:
@@ -68,17 +185,50 @@ services:
         exec npx prisma studio --port 5555 --browser none --url "postgresql://admin:SuperSecurePassword123!@postgres:5432/yaatri"
     ports:
       - "5555:5555"
+    environment:
+      DATABASE_URL: postgresql://admin:SuperSecurePassword123!@postgres:5432/yaatri
     volumes:
       - ./backend/package.json:/app/package.json
       - ./backend/package-lock.json:/app/package-lock.json
       - ./backend/prisma:/app/prisma
-      - prisma-studio-node-modules:/app/node_modules
+      - ./backend/prisma.config.ts:/app/prisma.config.ts
+      - yaatra-prisma-studio-node-modules:/app/node_modules
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - yaatra-network
+
+  # ----------------------------------------------------------------------------
+  # Optional Nginx Reverse Proxy (Single-entry point on port 80)
+  # Activate with: docker compose --profile proxy up -d
+  # ----------------------------------------------------------------------------
+  nginx:
+    build:
+      context: .
+      dockerfile: docker/nginx/Dockerfile
+    container_name: yaatra-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    profiles:
+      - proxy
+    depends_on:
+      - backend
+      - client
+    networks:
+      - yaatra-network
+
+networks:
+  yaatra-network:
+    driver: bridge
 
 volumes:
-  yaatri-pg-data:
-  yaatri-redis-data:
-  yaatri-minio-data:
-  prisma-studio-node-modules:
+  yaatra-pg-data:
+    name: yaatra-pg-data
+  yaatra-redis-data:
+    name: yaatra-redis-data
+  yaatra-minio-data:
+    name: yaatra-minio-data
+  yaatra-prisma-studio-node-modules:
+    name: yaatra-prisma-studio-node-modules

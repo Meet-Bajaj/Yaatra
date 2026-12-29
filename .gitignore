@@ -1,2 +1,10 @@
 # .utils
 .txt
+.opencode
+client\screenshots_mobile
+docker
+task
+task\client-task.md
+
+# Local Netlify folder
+.netlify
